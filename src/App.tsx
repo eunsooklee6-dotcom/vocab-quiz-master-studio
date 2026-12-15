@@ -20,6 +20,7 @@ export const App: React.FC = () => {
   const [loadingShared, setLoadingShared] = useState<boolean>(
     () => isStudentLinkMode && !sharedSync
   );
+  const [sharedError, setSharedError] = useState<boolean>(false);
   const [mode, setMode] = useState<AppMode>(() =>
     isStudentLinkMode ? 'learn' : 'extract'
   );
@@ -32,9 +33,15 @@ export const App: React.FC = () => {
     let cancelled = false;
     parseSharedVocabFromUrlAsync()
       .then((res) => {
-        if (!cancelled && res) {
+        if (cancelled) return;
+        if (res) {
           setVocabSet(res.data);
+        } else {
+          setSharedError(true);
         }
+      })
+      .catch(() => {
+        if (!cancelled) setSharedError(true);
       })
       .finally(() => {
         if (!cancelled) setLoadingShared(false);
@@ -74,6 +81,15 @@ export const App: React.FC = () => {
               단어장을 불러오는 중입니다...
             </div>
             <p className="text-xs text-slate-400">잠시만 기다려 주세요.</p>
+          </div>
+        ) : sharedError ? (
+          <div className="max-w-xl mx-auto my-20 p-8 rounded-3xl bg-slate-900 border border-rose-500/40 text-center space-y-3">
+            <div className="text-lg font-extrabold text-rose-300">
+              공유 링크에서 단어장을 불러오지 못했습니다
+            </div>
+            <p className="text-xs md:text-sm text-slate-400">
+              링크 일부가 잘렸거나 형식이 올바르지 않습니다. 선생님께 공유 링크를 다시 받아 열어 주세요.
+            </p>
           </div>
         ) : (
           <>

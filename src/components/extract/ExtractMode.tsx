@@ -266,7 +266,9 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
     const ok = await copyTextToClipboard(link);
     if (ok) {
       setCopiedShareLink(true);
-      showNotice('학생 전용 학습·퀴즈 링크가 복사되었습니다! (카카오톡 등에 바로 붙여넣기)');
+      showNotice(
+        `학생 전용 학습·퀴즈 링크가 복사되었습니다! (현재 단어 ${vocabSet.vocabulary.length}개 포함)`
+      );
       window.setTimeout(() => setCopiedShareLink(false), 2400);
     } else {
       showError('링크 복사에 실패했습니다.');
