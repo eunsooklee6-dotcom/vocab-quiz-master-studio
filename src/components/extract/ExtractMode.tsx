@@ -75,7 +75,7 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
   onResetPreset,
   onStartLearning,
 }) => {
-  const [maxWords, setMaxWords] = useState<number>(20);
+  const [maxWords, setMaxWords] = useState<number>(100);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -393,13 +393,13 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
               onChange={(e) => setMaxWords(Number(e.target.value))}
               className="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-400 px-3.5 py-2.5 text-sm font-bold text-white outline-none"
             >
-              <option value={10}>10개 (핵심만 빠르게)</option>
-              <option value={15}>15개</option>
-              <option value={20}>20개 (권장)</option>
-              <option value={30}>30개 (넉넉하게)</option>
-              <option value={50}>50개 (긴 지문·단원 전체)</option>
+              <option value={100}>100개 (기본 · 최대)</option>
               <option value={80}>80개</option>
-              <option value={100}>100개 (최대)</option>
+              <option value={50}>50개 (긴 지문·단원 전체)</option>
+              <option value={30}>30개</option>
+              <option value={20}>20개</option>
+              <option value={15}>15개</option>
+              <option value={10}>10개 (핵심만 빠르게)</option>
             </select>
           </div>
         </div>
