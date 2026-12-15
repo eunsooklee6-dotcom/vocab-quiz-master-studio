@@ -522,7 +522,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     speakEnglish(currentQuestion.vocab.word, 0.9);
   };
 
-  const handleNextQuestion = () => {
+  const handleNextQuestion = useCallback(() => {
     if (qIndex + 1 >= questions.length) {
       setQuizFinished(true);
     } else {
@@ -533,7 +533,22 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       setIsCurrentCorrect(false);
       setShowHint(false);
     }
-  };
+  }, [qIndex, questions.length]);
+
+  // Press Enter to jump to next question after answering
+  useEffect(() => {
+    if (tab !== 'quiz' || !answeredCurrent || quizFinished) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleNextQuestion();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, answeredCurrent, quizFinished, handleNextQuestion]);
 
   const accuracy =
     questions.length > 0
@@ -671,29 +686,50 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 md:px-8 py-6 md:py-8 space-y-6">
-      {/* Top Banner & Mode Switcher */}
-      <section className="rounded-3xl bg-slate-900/95 border border-emerald-500/30 p-5 md:p-6 shadow-xl space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div
+      className={`max-w-5xl mx-auto px-4 md:px-8 ${
+        tab === 'quiz' ? 'py-3 md:py-4 space-y-3' : 'py-6 md:py-8 space-y-6'
+      }`}
+    >
+      {/* Top Banner & Mode Switcher (compact in quiz mode so everything fits on 1 screen) */}
+      <section
+        className={`rounded-3xl bg-slate-900/95 border border-emerald-500/30 shadow-xl ${
+          tab === 'quiz' ? 'p-3.5 md:px-5 space-y-0' : 'p-5 md:p-6 space-y-4'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-extrabold">
-              <Sparkles className="w-3.5 h-3.5" />
-              핵심 어휘 {vocabulary.length}개 · 암기 완료{' '}
-              {masteredIds.size}/{vocabulary.length}
-            </span>
-            <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
-              중요 단어 학습 & 단어 퀴즈
-            </h1>
-            <p className="text-xs md:text-sm text-slate-400">
-              {vocabSet.title} 속 꼭 알아야 할 핵심 단어와 숙어를 먼저 익히고 퀴즈로 점검하세요!
-            </p>
+            {tab === 'study' ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-extrabold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  핵심 어휘 {vocabulary.length}개 · 암기 완료{' '}
+                  {masteredIds.size}/{vocabulary.length}
+                </span>
+                <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight">
+                  중요 단어 학습 & 단어 퀴즈
+                </h1>
+                <p className="text-xs md:text-sm text-slate-400">
+                  {vocabSet.title} 속 꼭 알아야 할 핵심 단어와 숙어를 먼저 익히고 퀴즈로 점검하세요!
+                </p>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-lg md:text-xl font-extrabold text-white tracking-tight">
+                  단어 퀴즈
+                </h1>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold">
+                  {vocabSet.title} · {vocabulary.length}개
+                </span>
+              </div>
+            )}
           </div>
 
-          <div className="inline-flex p-1.5 rounded-2xl bg-slate-950 border border-slate-800 gap-1">
+          <div className="inline-flex p-1 rounded-2xl bg-slate-950 border border-slate-800 gap-1">
             <button
               type="button"
               onClick={() => setTab('study')}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-sm transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-extrabold text-xs md:text-sm transition ${
                 tab === 'study'
                   ? 'bg-emerald-500 text-slate-950 shadow'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -705,7 +741,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
             <button
               type="button"
               onClick={() => startQuiz(quizMode)}
-              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-sm transition ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-extrabold text-xs md:text-sm transition ${
                 tab === 'quiz'
                   ? 'bg-amber-400 text-slate-950 shadow'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800'
@@ -717,17 +753,19 @@ export const VocabMode: React.FC<VocabModeProps> = ({
           </div>
         </div>
 
-        {/* Mastery Progress Bar */}
-        <div className="h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
-          <div
-            className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300"
-            style={{
-              width: `${Math.round(
-                (masteredIds.size / vocabulary.length) * 100
-              )}%`,
-            }}
-          />
-        </div>
+        {/* Mastery Progress Bar (shown in study mode) */}
+        {tab === 'study' && (
+          <div className="h-2.5 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-teal-300 transition-all duration-300"
+              style={{
+                width: `${Math.round(
+                  (masteredIds.size / vocabulary.length) * 100
+                )}%`,
+              }}
+            />
+          </div>
+        )}
       </section>
 
       {/* ==================== TAB 1: STUDY (FLASHCARDS / GRID) ==================== */}
@@ -1154,153 +1192,149 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
       {/* ==================== TAB 2: VOCAB QUIZ ==================== */}
       {tab === 'quiz' && (
-        <div className="space-y-5">
-          {/* Student Name Bar (for instant auto-save on completion) */}
-          <div className="rounded-2xl bg-slate-900/95 border border-sky-500/30 p-3.5 md:px-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0">
-                <User className="w-4 h-4 text-sky-400" />
+        <div className="space-y-3">
+          {/* Compact Combined Toolbar: Student Name + Quiz Mode Switcher */}
+          <div className="rounded-2xl bg-slate-900/95 border border-slate-800 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => startQuiz('en-to-ko')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    quizMode === 'en-to-ko'
+                      ? 'bg-amber-400 text-slate-950 shadow'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  뜻 맞추기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startQuiz('ko-to-en-choice')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    quizMode === 'ko-to-en-choice'
+                      ? 'bg-sky-500 text-slate-950 shadow'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  영어 맞추기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startQuiz('listen-to-ko')}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    quizMode === 'listen-to-ko'
+                      ? 'bg-emerald-500 text-slate-950 shadow'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  <Headphones className="w-3.5 h-3.5" />
+                  소리 듣고 뜻
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startQuiz('en-def-to-en')}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    quizMode === 'en-def-to-en'
+                      ? 'bg-rose-400 text-slate-950 shadow'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  <BookText className="w-3.5 h-3.5" />
+                  영영풀이
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startQuiz('ko-to-en-typing')}
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                    quizMode === 'ko-to-en-typing'
+                      ? 'bg-violet-500 text-white shadow'
+                      : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  <Keyboard className="w-3.5 h-3.5" />
+                  스펠링
+                </button>
               </div>
-              <div>
-                <div className="text-xs md:text-sm font-extrabold text-white">
-                  응시자 이름 입력 (점수 자동 저장)
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-1.5 rounded-xl bg-slate-950 border border-slate-700 focus-within:border-sky-400 px-2.5 py-1">
+                  <User className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={studentName}
+                    onChange={(e) => setStudentName(e.target.value)}
+                    placeholder="이름 입력 (자동저장)"
+                    className="bg-transparent text-xs font-bold text-white outline-none w-28 md:w-32"
+                  />
                 </div>
-                <div className="text-[11px] text-slate-400">
-                  이름을 넣고 퀴즈를 풀면 완료 즉시 성적 데이터에 자동 기록됩니다.
-                </div>
+
+                {quizReadyVocab.length > 10 && (
+                  <div className="inline-flex rounded-xl bg-slate-950 p-0.5 border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => startQuiz(quizMode, undefined, '10')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-extrabold transition ${
+                        quizCountOption === '10'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      10문항
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startQuiz(quizMode, undefined, 'all')}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-extrabold transition ${
+                        quizCountOption === 'all'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      전체 {quizReadyVocab.length}
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => startQuiz(quizMode)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition"
+                >
+                  <Shuffle className="w-3.5 h-3.5 text-sky-400" />
+                  섞기
+                </button>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={studentName}
-                onChange={(e) => setStudentName(e.target.value)}
-                placeholder="학생 이름 입력..."
-                className="rounded-xl bg-slate-950 border border-slate-700 focus:border-sky-400 px-3.5 py-2 text-sm font-bold text-white outline-none w-44 md:w-52"
-              />
-              {studentName.trim() && (
-                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-extrabold">
-                  ✓ {studentName.trim()}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Quiz Type Switcher */}
-          <div className="rounded-2xl bg-slate-900/95 border border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => startQuiz('en-to-ko')}
-                className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition ${
-                  quizMode === 'en-to-ko'
-                    ? 'bg-amber-400 text-slate-950 shadow'
-                    : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                뜻 맞추기 (4지선다)
-              </button>
-              <button
-                type="button"
-                onClick={() => startQuiz('ko-to-en-choice')}
-                className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition ${
-                  quizMode === 'ko-to-en-choice'
-                    ? 'bg-sky-500 text-slate-950 shadow'
-                    : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                영어 단어 맞추기 (4지선다)
-              </button>
-              <button
-                type="button"
-                onClick={() => startQuiz('listen-to-ko')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition ${
-                  quizMode === 'listen-to-ko'
-                    ? 'bg-emerald-500 text-slate-950 shadow'
-                    : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                <Headphones className="w-4 h-4" />
-                소리 듣고 뜻 맞추기
-              </button>
-              <button
-                type="button"
-                onClick={() => startQuiz('en-def-to-en')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition ${
-                  quizMode === 'en-def-to-en'
-                    ? 'bg-rose-400 text-slate-950 shadow'
-                    : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                <BookText className="w-4 h-4" />
-                영영풀이 퀴즈
-              </button>
-              <button
-                type="button"
-                onClick={() => startQuiz('ko-to-en-typing')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition ${
-                  quizMode === 'ko-to-en-typing'
-                    ? 'bg-violet-500 text-white shadow'
-                    : 'bg-slate-950 text-slate-300 hover:text-white border border-slate-800'
-                }`}
-              >
-                <Keyboard className="w-4 h-4" />
-                스펠링 직접 입력
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {quizReadyVocab.length > 10 && (
-                <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => startQuiz(quizMode, undefined, '10')}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
-                      quizCountOption === '10'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    10문항 빠르게
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startQuiz(quizMode, undefined, 'all')}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
-                      quizCountOption === 'all'
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    전체 {quizReadyVocab.length}문항
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => startQuiz(quizMode)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs transition"
-              >
-                <Shuffle className="w-3.5 h-3.5 text-sky-400" />
-                새로 섞기
-              </button>
             </div>
           </div>
 
           {!quizFinished && currentQuestion ? (
-            <div className="rounded-3xl bg-slate-900/95 border border-slate-800 p-6 md:p-8 space-y-6 shadow-2xl">
-              {/* Progress Header */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs md:text-sm font-bold">
-                  <span className="text-amber-300">
-                    단어 퀴즈 {qIndex + 1} / {questions.length}
-                  </span>
-                  <span className="text-emerald-300 font-mono">
-                    현재 정답 {correctCount}개
-                  </span>
+            <div className="rounded-3xl bg-slate-900/95 border border-slate-800 p-4 md:p-5 space-y-3.5 shadow-2xl">
+              {/* Progress Header + Inline Next Button when answered */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs md:text-sm font-bold">
+                  <div className="flex items-center gap-3">
+                    <span className="text-amber-300">
+                      단어 퀴즈 {qIndex + 1} / {questions.length}
+                    </span>
+                    <span className="text-emerald-300 font-mono">
+                      정답 {correctCount}개
+                    </span>
+                  </div>
+                  {answeredCurrent && (
+                    <button
+                      type="button"
+                      onClick={handleNextQuestion}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs md:text-sm transition shadow"
+                    >
+                      <span>
+                        {qIndex + 1 >= questions.length ? '결과 보기' : '다음 문제'}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="h-2 rounded-full bg-slate-950 overflow-hidden">
+                <div className="h-1.5 rounded-full bg-slate-950 overflow-hidden">
                   <div
                     className="h-full bg-amber-400 transition-all"
                     style={{
@@ -1314,8 +1348,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                 </div>
               </div>
 
-              {/* Question Prompt */}
-              <div className="rounded-2xl bg-slate-950 border border-slate-800 p-6 md:p-8 text-center space-y-4">
+              {/* Question Prompt (compact for single-screen fit) */}
+              <div className="rounded-2xl bg-slate-950 border border-slate-800 p-4 md:p-5 text-center space-y-2.5">
                 <div className="flex items-center justify-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-slate-800 text-sky-300 text-xs font-extrabold">
                     {currentQuestion.vocab.partOfSpeech}
@@ -1517,7 +1551,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                   </div>
                 </form>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {currentQuestion.options.map((opt, idx) => {
                     const isSelected = selectedChoice === opt;
                     const isCorrectOpt = opt === currentQuestion.correctAnswer;
@@ -1542,7 +1576,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                         type="button"
                         disabled={answeredCurrent}
                         onClick={() => handleSelectOption(opt)}
-                        className={`flex items-center justify-between gap-3 p-4 md:p-5 rounded-2xl border-2 text-left font-bold text-base md:text-xl transition ${style}`}
+                        className={`flex items-center justify-between gap-2.5 p-3 md:p-3.5 rounded-2xl border-2 text-left font-bold text-sm md:text-base transition ${style}`}
                       >
                         <span>{opt}</span>
                         {answeredCurrent && isCorrectOpt && (
@@ -1557,26 +1591,26 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                 </div>
               )}
 
-              {/* Feedback & Next Button */}
+              {/* Feedback & Next Button (compact so no scrolling needed) */}
               {answeredCurrent && (
                 <div
-                  className={`rounded-2xl p-4 md:p-5 border flex flex-wrap items-center justify-between gap-4 ${
+                  className={`rounded-2xl p-3 md:px-4 border flex flex-wrap items-center justify-between gap-3 ${
                     isCurrentCorrect
                       ? 'bg-emerald-500/10 border-emerald-400/40'
                       : 'bg-rose-500/10 border-rose-400/40'
                   }`}
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-0.5 min-w-0 flex-1">
                     <div
-                      className={`font-extrabold text-base md:text-lg ${
+                      className={`font-extrabold text-sm md:text-base ${
                         isCurrentCorrect ? 'text-emerald-300' : 'text-rose-300'
                       }`}
                     >
                       {isCurrentCorrect
                         ? '🎉 정답입니다!'
-                        : `✗ 아쉽네요! 정답은 "${currentQuestion.correctAnswer}"입니다.`}
+                        : `✗ 정답: "${currentQuestion.correctAnswer}"`}
                     </div>
-                    <p className="text-xs md:text-sm text-slate-300">
+                    <p className="text-xs text-slate-300 truncate">
                       {currentQuestion.vocab.word} ={' '}
                       {currentQuestion.vocab.meaning}
                       {currentQuestion.vocab.exampleKorean
@@ -1588,7 +1622,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                   <button
                     type="button"
                     onClick={handleNextQuestion}
-                    className="inline-flex items-center gap-1.5 px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm md:text-base transition"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm transition shrink-0"
                   >
                     <span>
                       {qIndex + 1 >= questions.length
