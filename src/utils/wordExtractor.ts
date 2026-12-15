@@ -129,15 +129,89 @@ function isRealSentence(sentence: string, word: string): boolean {
   return wordCount >= 3;
 }
 
+function extractBracketedVocabulary(
+  rawText: string,
+  maxWords: number,
+  targetGrade: string
+): VocabItem[] {
+  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+  const items: VocabItem[] = [];
+  const seen = new Set<string>();
+  const stamp = Date.now();
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line) continue;
+
+    // Match: "1. [word] English example..." or "[word] English example..."
+    const match = line.match(/^(?:\d+[.)]\s*)?\[([^\]]+)\]\s*(.*)$/);
+    if (!match) continue;
+
+    const rawWord = match[1].trim();
+    const normalizedKey = rawWord.toLowerCase().replace(/[’‘]/g, "'");
+    if (!rawWord || seen.has(normalizedKey)) continue;
+    seen.add(normalizedKey);
+
+    let example = match[2].trim();
+    let exampleKorean = '';
+
+    // Check next non-empty line for "→ Korean translation"
+    for (let j = i + 1; j < lines.length; j += 1) {
+      const nextLine = lines[j].trim();
+      if (!nextLine) continue;
+      if (/^(?:→|->|=>|▶|-)\s*/.test(nextLine)) {
+        exampleKorean = nextLine.replace(/^(?:→|->|=>|▶|-)\s*/, '').trim();
+        i = j;
+      }
+      break;
+    }
+
+    const dictEntry =
+      MINI_DICTIONARY[normalizedKey] ??
+      lookupWithLemma(normalizedKey)?.entry ??
+      null;
+
+    const item: VocabItem = {
+      id: `vocab-${stamp}-${items.length + 1}`,
+      word: rawWord.replace(/[’‘]/g, "'"),
+      phonetic: dictEntry?.phonetic ?? '',
+      partOfSpeech:
+        dictEntry?.pos ??
+        (rawWord.includes(' ') ? '숙어' : guessPartOfSpeech(rawWord)),
+      meaning: dictEntry?.meaning ?? '',
+      example,
+      exampleKorean,
+    };
+
+    if (!isRealSentence(item.example, item.word)) {
+      item.example = generateGradeExampleSentence(item, targetGrade, items.length);
+    }
+
+    items.push(item);
+    if (items.length >= maxWords) break;
+  }
+
+  return items;
+}
+
 /**
  * Extracts key vocabulary & idioms from English sentences,
  * linking each word to the exact sentence where it appears.
+ * Automatically supports "[word] Example sentence \n → Korean translation" format!
  */
 export function extractVocabularyFromText(
   rawText: string,
   options: ExtractOptions = {}
 ): VocabItem[] {
-  const maxWords = options.maxWords ?? 20;
+  const maxWords = options.maxWords ?? 100;
+  const targetGrade = options.targetGrade ?? '한국 중학교 2학년';
+
+  // Priority 1: Explicit [word] bracket format (e.g. "1. [marathon] He ran... \n → 그는...")
+  const bracketed = extractBracketedVocabulary(rawText, maxWords, targetGrade);
+  if (bracketed.length > 0) {
+    return bracketed;
+  }
+
   const sentences = splitIntoSentences(rawText);
   if (sentences.length === 0) return [];
 
@@ -223,7 +297,6 @@ export function extractVocabularyFromText(
     .sort((a, b) => a.order - b.order);
 
   const stamp = Date.now();
-  const targetGrade = options.targetGrade ?? '한국 중학교 2학년';
   return selected.map((c, idx) => {
     const baseItem: VocabItem = {
       id: `vocab-${stamp}-${idx + 1}`,
