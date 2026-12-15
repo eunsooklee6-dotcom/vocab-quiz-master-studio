@@ -976,22 +976,16 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                         {currentCard.meaning}
                       </div>
                       {currentCard.example && (
-                        <div
-                          role="button"
-                          tabIndex={0}
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             speakEnglish(currentCard.example, 0.85);
                           }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              speakEnglish(currentCard.example, 0.85);
-                            }
-                          }}
                           title="클릭하면 예문 발음을 들을 수 있습니다"
-                          className="rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-sky-400/60 p-4 text-left space-y-1.5 transition cursor-pointer"
+                          className="w-full rounded-2xl bg-slate-950/80 border border-slate-800 hover:border-sky-400/60 active:scale-[0.99] p-4 text-left space-y-1.5 transition cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-amber-300">
@@ -1010,7 +1004,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                               {currentCard.exampleKorean}
                             </p>
                           )}
-                        </div>
+                        </button>
                       )}
                     </div>
                   ) : (
