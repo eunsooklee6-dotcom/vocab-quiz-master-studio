@@ -200,7 +200,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   const [studyView, setStudyView] = useState<StudyView>('flashcard');
   const [unmasteredOnly, setUnmasteredOnly] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
+  const [flipped, setFlipped] = useState(true);
 
   // Swipe / drag state for flashcard
   const [dragOffset, setDragOffset] = useState(0);
@@ -241,7 +241,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   useEffect(() => {
     if (cardIndex >= studyList.length) {
       setCardIndex(0);
-      setFlipped(false);
+      setFlipped(true);
     }
   }, [studyList.length, cardIndex]);
 
@@ -249,13 +249,13 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
   const goToPrevCard = useCallback(() => {
     if (studyList.length === 0) return;
-    setFlipped(false);
+    setFlipped(true);
     setCardIndex((i) => (i - 1 + studyList.length) % studyList.length);
   }, [studyList.length]);
 
   const goToNextCard = useCallback(() => {
     if (studyList.length === 0) return;
-    setFlipped(false);
+    setFlipped(true);
     setCardIndex((i) => (i + 1) % studyList.length);
   }, [studyList.length]);
 
@@ -768,7 +768,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                 onClick={() => {
                   setUnmasteredOnly((v) => !v);
                   setCardIndex(0);
-                  setFlipped(false);
+                  setFlipped(true);
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold border transition ${
                   unmasteredOnly
@@ -1022,7 +1022,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
                 <div className="text-center text-xs text-slate-500">
                   {flipped
-                    ? '좌우 ‹ › 버튼 또는 스와이프: 이전/다음 단어 · 클릭: 앞면으로'
+                    ? '좌우 ‹ › 버튼 또는 스와이프: 이전/다음 단어 · 클릭: 뜻 가리기'
                     : '좌우 ‹ › 버튼 또는 스와이프: 이전/다음 단어 · 클릭: 뜻 보기'}
                 </div>
                 </div>
