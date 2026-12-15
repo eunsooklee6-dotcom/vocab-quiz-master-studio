@@ -7,6 +7,7 @@ import {
   ChevronUp,
   ClipboardCopy,
   Download,
+  ExternalLink,
   FileJson,
   FileSpreadsheet,
   Globe,
@@ -31,7 +32,10 @@ import {
   loadQuizRecords,
   type QuizRecord,
 } from '../../utils/quizRecords';
-import { buildSharedVocabLink } from '../../utils/shareLink';
+import {
+  buildSharedVocabLink,
+  buildSharedVocabLinkSync,
+} from '../../utils/shareLink';
 import { parseVocabJson } from '../../utils/vocabStorage';
 import { enrichVocabOnline, extractVocabularyFromText } from '../../utils/wordExtractor';
 import { VocabEditor } from './VocabEditor';
@@ -89,8 +93,23 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
 
-  // Share link state
+  // Share link state (pre-computed so clipboard copy is synchronous & reliable)
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [showShareBox, setShowShareBox] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string>(() =>
+    buildSharedVocabLinkSync(vocabSet)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setShareUrl(buildSharedVocabLinkSync(vocabSet));
+    buildSharedVocabLink(vocabSet).then((url) => {
+      if (!cancelled) setShareUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [vocabSet]);
 
   // Saved student quiz records
   const [records, setRecords] = useState<QuizRecord[]>(() => loadQuizRecords());
@@ -262,7 +281,8 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
       showError('공유할 단어가 없습니다. 먼저 단어를 추출해 주세요.');
       return;
     }
-    const link = await buildSharedVocabLink(vocabSet);
+    setShowShareBox(true);
+    const link = shareUrl || buildSharedVocabLinkSync(vocabSet);
     const ok = await copyTextToClipboard(link);
     if (ok) {
       setCopiedShareLink(true);
@@ -271,7 +291,7 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
       );
       window.setTimeout(() => setCopiedShareLink(false), 2400);
     } else {
-      showError('링크 복사에 실패했습니다.');
+      showError('자동 복사가 차단되었습니다. 아래 공유 링크 칸에서 직접 복사해 주세요.');
     }
   };
 
@@ -353,6 +373,53 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Student Share Link Box (shows exact URL + 1-click new tab preview) */}
+        {showShareBox && vocabSet.vocabulary.length > 0 && (
+          <div className="rounded-2xl bg-slate-950/90 border border-sky-500/40 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs md:text-sm font-extrabold text-sky-300">
+                <Link2 className="w-4 h-4" />
+                <span>
+                  학생 전용 공유 링크 (단어 {vocabSet.vocabulary.length}개 포함 · 편집 화면 숨김)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowShareBox(false)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                닫기
+              </button>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                className="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-mono text-slate-200 outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs transition shrink-0"
+              >
+                <ClipboardCopy className="w-3.5 h-3.5" />
+                <span>다시 복사</span>
+              </button>
+              <a
+                href={shareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>학생 화면 미리보기</span>
+              </a>
+            </div>
+          </div>
+        )}
 
         {/* Metadata Inputs */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

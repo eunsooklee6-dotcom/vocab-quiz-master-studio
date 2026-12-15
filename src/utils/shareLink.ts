@@ -485,27 +485,56 @@ function isSameAsDefaultPreset(data: VocabSetData): boolean {
   );
 }
 
+function getHashParam(key: string): string | null {
+  const rawHash = window.location.hash || '';
+  if (!rawHash.startsWith('#')) return null;
+  const body = rawHash.slice(1);
+  // Direct format: #z=... or #v=... or #s=...
+  if (body.startsWith(`${key}=`)) {
+    return body.slice(key.length + 1).split('&')[0] || null;
+  }
+  const params = new URLSearchParams(body);
+  return params.get(key);
+}
+
 export function hasStudentShareParams(): boolean {
   const params = new URLSearchParams(window.location.search);
   return Boolean(
-    params.get('s') || params.get('z') || params.get('p') || params.get('student')
+    params.get('mode') === 'student' ||
+      params.get('s') ||
+      params.get('z') ||
+      params.get('p') ||
+      params.get('student') ||
+      getHashParam('z') ||
+      getHashParam('v') ||
+      getHashParam('s')
   );
+}
+
+export function buildSharedVocabLinkSync(data: VocabSetData): string {
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  if (isSameAsDefaultPreset(data)) {
+    return `${baseUrl}?mode=student&p=1`;
+  }
+  const json = buildCompactPayload(data);
+  const encoded = compressToURI(json);
+  return `${baseUrl}?mode=student#v=${encoded}`;
 }
 
 export async function buildSharedVocabLink(data: VocabSetData): Promise<string> {
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
   if (isSameAsDefaultPreset(data)) {
-    return `${baseUrl}?p=1`;
+    return `${baseUrl}?mode=student&p=1`;
   }
 
   const json = buildCompactPayload(data);
   const deflated = await deflateCompressToBase64Url(json);
   if (deflated) {
-    return `${baseUrl}?z=${deflated}`;
+    return `${baseUrl}?mode=student#z=${deflated}`;
   }
 
   const encoded = compressToURI(json);
-  return `${baseUrl}?s=${encoded}`;
+  return `${baseUrl}?mode=student#v=${encoded}`;
 }
 
 function parseCompactJsonToSet(json: string): VocabSetData | null {
@@ -562,10 +591,10 @@ export function parseSharedVocabFromUrlSync(): {
       };
     }
 
-    const token = params.get('s');
-    if (!token) return null;
+    const lzToken = getHashParam('v') || getHashParam('s') || params.get('s');
+    if (!lzToken) return null;
 
-    const json = decompressFromURI(token);
+    const json = decompressFromURI(lzToken);
     if (!json) return null;
 
     const data = parseCompactJsonToSet(json);
@@ -585,7 +614,7 @@ export async function parseSharedVocabFromUrlAsync(): Promise<{
 
   try {
     const params = new URLSearchParams(window.location.search);
-    const zToken = params.get('z');
+    const zToken = getHashParam('z') || params.get('z');
     if (!zToken) return null;
 
     const json = await deflateDecompressFromBase64Url(zToken);
