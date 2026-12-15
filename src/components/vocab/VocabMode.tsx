@@ -25,6 +25,7 @@ import {
 import { EASY_ENGLISH_DEFINITIONS } from '../../data/easyEnglishDefinitions';
 import type { VocabItem, VocabSetData } from '../../types/vocab';
 import {
+  DEFAULT_GOOGLE_SHEET_WEBHOOK_URL,
   submitVocabQuizToGoogleSheet,
   type SubmitResult,
 } from '../../utils/googleSheets';
@@ -574,7 +575,9 @@ export const VocabMode: React.FC<VocabModeProps> = ({
           ? '영영풀이 퀴즈'
           : '스펠링 직접 입력';
 
-      const hasWebhook = Boolean(vocabSet.googleSheetWebhookUrl?.trim());
+      const effectiveWebhookUrl =
+        vocabSet.googleSheetWebhookUrl?.trim() || DEFAULT_GOOGLE_SHEET_WEBHOOK_URL;
+      const hasWebhook = Boolean(effectiveWebhookUrl);
       appendQuizRecord({
         id: `rec-${Date.now()}`,
         submittedAt: new Date().toISOString(),
@@ -591,9 +594,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
       if (hasWebhook) {
         setSubmittingSheet(true);
-        const res = await submitVocabQuizToGoogleSheet(
-          vocabSet.googleSheetWebhookUrl,
-          {
+        const res = await submitVocabQuizToGoogleSheet(effectiveWebhookUrl, {
             submittedAt: new Date().toISOString(),
             certificationStage: 'vocab_quiz',
             sessionLabel: `중요 단어 퀴즈 인증 (${modeLabel})`,

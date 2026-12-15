@@ -1,4 +1,5 @@
 import type { VocabSetData } from '../types/vocab';
+import { DEFAULT_GOOGLE_SHEET_WEBHOOK_URL } from '../utils/googleSheets';
 
 export const DEFAULT_VOCAB_PRESET: VocabSetData = {
   schemaVersion: '2.0',
@@ -6,6 +7,7 @@ export const DEFAULT_VOCAB_PRESET: VocabSetData = {
   title: '성격 · 태도 핵심 어휘 25',
   subtitle: '문장 속 필수 단어 & 숙어 마스터',
   targetGrade: '한국 중학교 2학년',
+  googleSheetWebhookUrl: DEFAULT_GOOGLE_SHEET_WEBHOOK_URL,
   sourceText: `The main character in the novel never gives up on his dream.
 Although they are twins, they have completely different personalities.
 Staying positive helps you handle difficult situations much better.

@@ -1,3 +1,6 @@
+export const DEFAULT_GOOGLE_SHEET_WEBHOOK_URL =
+  'https://script.google.com/macros/s/AKfycbw2vJCjNVcjEnZMJrDK68QcriBjs-7AU8B6c3APPLxKIgdYl0z01oFZ5NNdhEz7k2C8/exec';
+
 export interface VocabSubmissionPayload {
   submittedAt: string;
   certificationStage: 'vocab_quiz';
