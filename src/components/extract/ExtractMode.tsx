@@ -262,7 +262,7 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
       showError('공유할 단어가 없습니다. 먼저 단어를 추출해 주세요.');
       return;
     }
-    const link = buildSharedVocabLink(vocabSet);
+    const link = await buildSharedVocabLink(vocabSet);
     const ok = await copyTextToClipboard(link);
     if (ok) {
       setCopiedShareLink(true);

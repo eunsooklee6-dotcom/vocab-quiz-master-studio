@@ -409,13 +409,57 @@ export function decompressFromURI(input: string): string | null {
   );
 }
 
-export function buildSharedVocabLink(data: VocabSetData): string {
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function fromBase64Url(str: string): Uint8Array {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function deflateCompressToBase64Url(text: string): Promise<string | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const stream = new Blob([new TextEncoder().encode(text)])
+      .stream()
+      .pipeThrough(new CompressionStream('deflate-raw'));
+    const buf = await new Response(stream).arrayBuffer();
+    return toBase64Url(new Uint8Array(buf));
+  } catch {
+    return null;
+  }
+}
+
+async function deflateDecompressFromBase64Url(encoded: string): Promise<string | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const bytes = fromBase64Url(encoded);
+    const stream = new Blob([bytes.buffer as ArrayBuffer])
+      .stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'));
+    return await new Response(stream).text();
+  } catch {
+    return null;
+  }
+}
+
+function buildCompactPayload(data: VocabSetData): string {
   const compact = {
     t: data.title,
-    s: data.subtitle,
-    g: data.targetGrade,
-    w: data.googleSheetWebhookUrl || undefined,
-    c: data.classCode || undefined,
+    s: data.subtitle !== '문장 속 필수 단어 & 숙어 마스터' ? data.subtitle : undefined,
+    g: data.targetGrade !== '한국 중학교 2학년' ? data.targetGrade : undefined,
+    w: data.googleSheetWebhookUrl?.trim() || undefined,
+    c: data.classCode?.trim() || undefined,
     v: data.vocabulary.map((item) => [
       item.word,
       item.phonetic ?? '',
@@ -423,33 +467,56 @@ export function buildSharedVocabLink(data: VocabSetData): string {
       item.meaning,
       item.example,
       item.exampleKorean,
+      item.englishDefinition ?? '',
     ]),
   };
+  return JSON.stringify(compact);
+}
 
-  const encoded = compressToURI(JSON.stringify(compact));
+function isSameAsDefaultPreset(data: VocabSetData): boolean {
+  if (data.googleSheetWebhookUrl?.trim() || data.classCode?.trim()) return false;
+  if (data.title !== DEFAULT_VOCAB_PRESET.title) return false;
+  if (data.vocabulary.length !== DEFAULT_VOCAB_PRESET.vocabulary.length) return false;
+  return data.vocabulary.every(
+    (v, i) =>
+      v.word === DEFAULT_VOCAB_PRESET.vocabulary[i].word &&
+      v.meaning === DEFAULT_VOCAB_PRESET.vocabulary[i].meaning &&
+      v.example === DEFAULT_VOCAB_PRESET.vocabulary[i].example
+  );
+}
+
+export function hasStudentShareParams(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return Boolean(
+    params.get('s') || params.get('z') || params.get('p') || params.get('student')
+  );
+}
+
+export async function buildSharedVocabLink(data: VocabSetData): Promise<string> {
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  if (isSameAsDefaultPreset(data)) {
+    return `${baseUrl}?p=1`;
+  }
+
+  const json = buildCompactPayload(data);
+  const deflated = await deflateCompressToBase64Url(json);
+  if (deflated) {
+    return `${baseUrl}?z=${deflated}`;
+  }
+
+  const encoded = compressToURI(json);
   return `${baseUrl}?s=${encoded}`;
 }
 
-export function parseSharedVocabFromUrl(): {
-  isStudentEntry: boolean;
-  data: VocabSetData;
-} | null {
+function parseCompactJsonToSet(json: string): VocabSetData | null {
   try {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('s');
-    if (!token) return null;
-
-    const json = decompressFromURI(token);
-    if (!json) return null;
-
     const parsed = JSON.parse(json) as {
       t?: string;
       s?: string;
       g?: string;
       w?: string;
       c?: string;
-      v?: Array<[string, string, string, string, string, string]>;
+      v?: Array<string[]>;
     };
 
     if (!Array.isArray(parsed.v) || parsed.v.length === 0) return null;
@@ -462,23 +529,71 @@ export function parseSharedVocabFromUrl(): {
       meaning: row[3] ?? '',
       example: row[4] ?? '',
       exampleKorean: row[5] ?? '',
+      englishDefinition: row[6] || undefined,
     }));
 
     return {
-      isStudentEntry: true,
-      data: {
-        ...DEFAULT_VOCAB_PRESET,
-        id: 'shared-vocab-set',
-        title: parsed.t || '공유된 단어장',
-        subtitle: parsed.s || '문장 속 필수 단어 & 숙어 마스터',
-        targetGrade: parsed.g || '한국 중학교 2학년',
-        sourceText: '',
-        vocabulary,
-        googleSheetWebhookUrl: parsed.w,
-        classCode: parsed.c,
-        updatedAt: new Date().toISOString(),
-      },
+      ...DEFAULT_VOCAB_PRESET,
+      id: 'shared-vocab-set',
+      title: parsed.t || '공유된 단어장',
+      subtitle: parsed.s || '문장 속 필수 단어 & 숙어 마스터',
+      targetGrade: parsed.g || '한국 중학교 2학년',
+      sourceText: '',
+      vocabulary,
+      googleSheetWebhookUrl: parsed.w,
+      classCode: parsed.c,
+      updatedAt: new Date().toISOString(),
     };
+  } catch {
+    return null;
+  }
+}
+
+export function parseSharedVocabFromUrlSync(): {
+  isStudentEntry: boolean;
+  data: VocabSetData;
+} | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('p') === '1') {
+      return {
+        isStudentEntry: true,
+        data: { ...DEFAULT_VOCAB_PRESET, id: 'shared-vocab-preset' },
+      };
+    }
+
+    const token = params.get('s');
+    if (!token) return null;
+
+    const json = decompressFromURI(token);
+    if (!json) return null;
+
+    const data = parseCompactJsonToSet(json);
+    if (!data) return null;
+    return { isStudentEntry: true, data };
+  } catch {
+    return null;
+  }
+}
+
+export async function parseSharedVocabFromUrlAsync(): Promise<{
+  isStudentEntry: boolean;
+  data: VocabSetData;
+} | null> {
+  const syncResult = parseSharedVocabFromUrlSync();
+  if (syncResult) return syncResult;
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const zToken = params.get('z');
+    if (!zToken) return null;
+
+    const json = await deflateDecompressFromBase64Url(zToken);
+    if (!json) return null;
+
+    const data = parseCompactJsonToSet(json);
+    if (!data) return null;
+    return { isStudentEntry: true, data };
   } catch {
     return null;
   }
