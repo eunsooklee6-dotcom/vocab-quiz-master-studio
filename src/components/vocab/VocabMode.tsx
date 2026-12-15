@@ -205,7 +205,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   // Swipe / drag state for flashcard
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragOffsetRef = useRef(0);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const didSwipeRef = useRef(false);
 
   const [masteredIds, setMasteredIds] = useState<Set<string>>(() => {
@@ -278,7 +279,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   }, [tab, studyView, studyList.length, goToPrevCard, goToNextCard]);
 
   const handleSwipeStart = (clientX: number, clientY: number) => {
-    swipeStartRef.current = { x: clientX, y: clientY };
+    swipeStartRef.current = { x: clientX, y: clientY, time: Date.now() };
+    dragOffsetRef.current = 0;
     didSwipeRef.current = false;
     setIsDragging(true);
   };
@@ -287,26 +289,35 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     if (!swipeStartRef.current) return;
     const dx = clientX - swipeStartRef.current.x;
     const dy = clientY - swipeStartRef.current.y;
-    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
       didSwipeRef.current = true;
-      setDragOffset(Math.max(-140, Math.min(140, dx)));
+      const clamped = Math.max(-160, Math.min(160, dx));
+      dragOffsetRef.current = clamped;
+      setDragOffset(clamped);
     }
   };
 
   const handleSwipeEnd = () => {
     if (!swipeStartRef.current) return;
-    const threshold = 45;
-    if (dragOffset <= -threshold) {
+    const dx = dragOffsetRef.current;
+    const elapsed = Math.max(1, Date.now() - swipeStartRef.current.time);
+    const velocity = Math.abs(dx) / elapsed; // px per ms
+    const isFastFlick = velocity > 0.25 && Math.abs(dx) >= 18;
+    const threshold = 28;
+
+    if (dx <= -threshold || (isFastFlick && dx < 0)) {
       goToNextCard();
-    } else if (dragOffset >= threshold) {
+    } else if (dx >= threshold || (isFastFlick && dx > 0)) {
       goToPrevCard();
     }
+
     swipeStartRef.current = null;
+    dragOffsetRef.current = 0;
     setIsDragging(false);
     setDragOffset(0);
     window.setTimeout(() => {
       didSwipeRef.current = false;
-    }, 60);
+    }, 80);
   };
 
   const toggleMastered = (id: string) => {
@@ -808,70 +819,109 @@ export const VocabMode: React.FC<VocabModeProps> = ({
             </div>
           ) : studyView === 'flashcard' && currentCard ? (
             <div className="space-y-5">
-              {/* Large Interactive Flip & Swipe Flashcard */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (didSwipeRef.current) return;
-                  setFlipped((f) => !f);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
+              {/* Large Interactive Flip & Swipe Flashcard + Left/Right Tap Buttons */}
+              <div className="relative overflow-hidden rounded-3xl">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goToPrevCard();
+                  }}
+                  aria-label="이전 단어"
+                  title="이전 단어"
+                  className="absolute left-2 md:left-3 top-1/2 -translate-y-1/2 z-20 w-10 h-14 md:w-12 md:h-20 rounded-2xl bg-slate-950/75 hover:bg-slate-800 border border-slate-700/80 text-slate-200 hover:text-white flex items-center justify-center transition shadow-lg active:scale-95"
+                >
+                  <ChevronLeft className="w-6 h-6 md:w-7 md:h-7" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goToNextCard();
+                  }}
+                  aria-label="다음 단어"
+                  title="다음 단어"
+                  className="absolute right-2 md:right-3 top-1/2 -translate-y-1/2 z-20 w-10 h-14 md:w-12 md:h-20 rounded-2xl bg-slate-950/75 hover:bg-sky-500 border border-slate-700/80 hover:border-sky-400 text-slate-200 hover:text-slate-950 flex items-center justify-center transition shadow-lg active:scale-95"
+                >
+                  <ChevronRight className="w-6 h-6 md:w-7 md:h-7" />
+                </button>
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (didSwipeRef.current) return;
                     setFlipped((f) => !f);
-                  }
-                }}
-                onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  if (e.pointerType === 'touch') return; // handled by touch events
-                  handleSwipeStart(e.clientX, e.clientY);
-                }}
-                onPointerMove={(e) => {
-                  if (e.pointerType === 'touch') return;
-                  handleSwipeMove(e.clientX, e.clientY);
-                }}
-                onPointerUp={(e) => {
-                  if (e.pointerType === 'touch') return;
-                  handleSwipeEnd();
-                }}
-                onPointerCancel={handleSwipeEnd}
-                onTouchStart={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  const t = e.touches[0];
-                  if (t) handleSwipeStart(t.clientX, t.clientY);
-                }}
-                onTouchMove={(e) => {
-                  const t = e.touches[0];
-                  if (t) handleSwipeMove(t.clientX, t.clientY);
-                }}
-                onTouchEnd={handleSwipeEnd}
-                onTouchCancel={handleSwipeEnd}
-                style={{
-                  transform:
-                    dragOffset !== 0
-                      ? `translateX(${dragOffset}px) rotate(${dragOffset * 0.03}deg)`
-                      : undefined,
-                  transition: isDragging
-                    ? 'none'
-                    : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease',
-                }}
-                className={`relative rounded-3xl border-2 p-7 md:p-12 min-h-[340px] flex flex-col justify-between cursor-grab active:cursor-grabbing shadow-2xl select-none touch-pan-y ${
-                  flipped
-                    ? 'bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/60 border-emerald-400/70'
-                    : 'bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/50 border-sky-400/50 hover:border-sky-400'
-                }`}
-              >
-                {dragOffset <= -35 && (
-                  <div className="pointer-events-none absolute right-5 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-xs font-extrabold">
-                    다음 단어 →
-                  </div>
-                )}
-                {dragOffset >= 35 && (
-                  <div className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-200 text-xs font-extrabold">
-                    ← 이전 단어
-                  </div>
-                )}
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setFlipped((f) => !f);
+                    }
+                  }}
+                  onPointerDown={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    if (e.pointerType === 'touch') return;
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore
+                    }
+                    handleSwipeStart(e.clientX, e.clientY);
+                  }}
+                  onPointerMove={(e) => {
+                    if (e.pointerType === 'touch') return;
+                    handleSwipeMove(e.clientX, e.clientY);
+                  }}
+                  onPointerUp={(e) => {
+                    if (e.pointerType === 'touch') return;
+                    try {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    } catch {
+                      // Ignore
+                    }
+                    handleSwipeEnd();
+                  }}
+                  onPointerCancel={handleSwipeEnd}
+                  onTouchStart={(e) => {
+                    if ((e.target as HTMLElement).closest('button')) return;
+                    const t = e.touches[0];
+                    if (t) handleSwipeStart(t.clientX, t.clientY);
+                  }}
+                  onTouchMove={(e) => {
+                    const t = e.touches[0];
+                    if (t) handleSwipeMove(t.clientX, t.clientY);
+                  }}
+                  onTouchEnd={handleSwipeEnd}
+                  onTouchCancel={handleSwipeEnd}
+                  style={{
+                    transform:
+                      dragOffset !== 0
+                        ? `translateX(${dragOffset}px) rotate(${dragOffset * 0.025}deg)`
+                        : undefined,
+                    transition: isDragging
+                      ? 'none'
+                      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease',
+                  }}
+                  className={`relative rounded-3xl border-2 px-14 md:px-20 py-7 md:py-12 min-h-[340px] flex flex-col justify-between cursor-grab active:cursor-grabbing shadow-2xl select-none touch-pan-y ${
+                    flipped
+                      ? 'bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/60 border-emerald-400/70'
+                      : 'bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/50 border-sky-400/50 hover:border-sky-400'
+                  }`}
+                >
+                  {dragOffset <= -24 && (
+                    <div className="pointer-events-none absolute right-14 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-sky-500/25 border border-sky-400/50 text-sky-200 text-xs font-extrabold">
+                      다음 단어 →
+                    </div>
+                  )}
+                  {dragOffset >= 24 && (
+                    <div className="pointer-events-none absolute left-14 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-amber-400/25 border border-amber-400/50 text-amber-200 text-xs font-extrabold">
+                      ← 이전 단어
+                    </div>
+                  )}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="px-3 py-1 rounded-full bg-slate-950/80 border border-slate-700 text-xs font-mono font-bold text-slate-300">
@@ -963,68 +1013,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : quizMode === 'en-def-to-en' ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="text-xs md:text-sm font-bold text-rose-300">
-                        영영풀이를 읽고 알맞은 영어 단어를 고르세요
-                      </span>
-                    </div>
-                    {(() => {
-                      const key = currentQuestion.vocab.word.trim().toLowerCase();
-                      const defText =
-                        currentQuestion.vocab.englishDefinition?.trim() ||
-                        definitionCache[key] ||
-                        '';
-                      return (
-                        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 md:p-5 space-y-2.5">
-                          {loadingDef && !defText ? (
-                            <p className="text-sm text-slate-400">
-                              영영풀이를 불러오는 중...
-                            </p>
-                          ) : (
-                            <>
-                              <p className="text-lg md:text-2xl font-bold text-white leading-relaxed">
-                                “{defText}”
-                              </p>
-                              {defText && (
-                                <button
-                                  type="button"
-                                  onClick={() => speakEnglish(defText, 0.88)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold transition"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                  영영풀이 듣기
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {currentQuestion.blankedExample && (
-                      <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 p-3 text-xs md:text-base font-semibold text-slate-300">
-                        예문: “{currentQuestion.blankedExample}”
-                      </div>
-                    )}
-
-                    {!showHint ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowHint(true)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-amber-300 transition"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        한국어 뜻 힌트 보기
-                      </button>
-                    ) : (
-                      <div className="text-lg md:text-xl font-extrabold text-emerald-300">
-                        뜻 힌트: {currentQuestion.vocab.meaning}
-                      </div>
-                    )}
-                  </div>
-                ) : (
+                  ) : (
                     <p className="pt-4 text-sm md:text-base text-slate-400">
                       👆 카드를 클릭하면 뜻과 문장 속 실제 예문이 나타납니다 (단어 클릭 시 발음 재생)
                     </p>
@@ -1033,8 +1022,9 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
                 <div className="text-center text-xs text-slate-500">
                   {flipped
-                    ? '좌우 스와이프: 이전/다음 단어 · 클릭: 앞면으로'
-                    : '좌우 스와이프: 이전/다음 단어 · 클릭: 뜻 보기'}
+                    ? '좌우 ‹ › 버튼 또는 스와이프: 이전/다음 단어 · 클릭: 앞면으로'
+                    : '좌우 ‹ › 버튼 또는 스와이프: 이전/다음 단어 · 클릭: 뜻 보기'}
+                </div>
                 </div>
               </div>
 
