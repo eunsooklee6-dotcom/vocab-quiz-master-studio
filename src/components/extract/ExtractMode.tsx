@@ -33,8 +33,8 @@ import {
   type QuizRecord,
 } from '../../utils/quizRecords';
 import {
-  buildSharedVocabLink,
   buildSharedVocabLinkSync,
+  createShortSharedVocabLink,
 } from '../../utils/shareLink';
 import { parseVocabJson } from '../../utils/vocabStorage';
 import { enrichVocabOnline, extractVocabularyFromText } from '../../utils/wordExtractor';
@@ -93,23 +93,20 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [jsonInput, setJsonInput] = useState('');
 
-  // Share link state (pre-computed so clipboard copy is synchronous & reliable)
+  // Share link state (creates ultra-short ?id= link on click and caches per updatedAt)
   const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [creatingShareLink, setCreatingShareLink] = useState(false);
   const [showShareBox, setShowShareBox] = useState(false);
-  const [shareUrl, setShareUrl] = useState<string>(() =>
-    buildSharedVocabLinkSync(vocabSet)
-  );
+  const [shareUrl, setShareUrl] = useState<string>('');
+  const [shareUrlStamp, setShareUrlStamp] = useState<string>('');
 
+  // Invalidate cached short link whenever vocabSet changes
   useEffect(() => {
-    let cancelled = false;
-    setShareUrl(buildSharedVocabLinkSync(vocabSet));
-    buildSharedVocabLink(vocabSet).then((url) => {
-      if (!cancelled) setShareUrl(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [vocabSet]);
+    if (shareUrlStamp && shareUrlStamp !== vocabSet.updatedAt) {
+      setShareUrl('');
+      setShareUrlStamp('');
+    }
+  }, [vocabSet.updatedAt, shareUrlStamp]);
 
   // Saved student quiz records
   const [records, setRecords] = useState<QuizRecord[]>(() => loadQuizRecords());
@@ -281,17 +278,50 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
       showError('공유할 단어가 없습니다. 먼저 단어를 추출해 주세요.');
       return;
     }
+
+    // Reuse cached short link if vocabSet hasn't changed
+    if (shareUrl && shareUrlStamp === vocabSet.updatedAt) {
+      setShowShareBox(true);
+      const ok = await copyTextToClipboard(shareUrl);
+      if (ok) {
+        setCopiedShareLink(true);
+        showNotice(
+          `짧은 학생 공유 링크가 복사되었습니다! (단어 ${vocabSet.vocabulary.length}개 포함)`
+        );
+        window.setTimeout(() => setCopiedShareLink(false), 2400);
+      } else {
+        showError('자동 복사가 차단되었습니다. 아래 공유 링크 칸에서 직접 복사해 주세요.');
+      }
+      return;
+    }
+
+    setCreatingShareLink(true);
     setShowShareBox(true);
-    const link = shareUrl || buildSharedVocabLinkSync(vocabSet);
-    const ok = await copyTextToClipboard(link);
-    if (ok) {
-      setCopiedShareLink(true);
-      showNotice(
-        `학생 전용 학습·퀴즈 링크가 복사되었습니다! (현재 단어 ${vocabSet.vocabulary.length}개 포함)`
-      );
-      window.setTimeout(() => setCopiedShareLink(false), 2400);
-    } else {
-      showError('자동 복사가 차단되었습니다. 아래 공유 링크 칸에서 직접 복사해 주세요.');
+    try {
+      const { url, isShort } = await createShortSharedVocabLink(vocabSet);
+      setShareUrl(url);
+      setShareUrlStamp(vocabSet.updatedAt);
+      const ok = await copyTextToClipboard(url);
+      if (ok) {
+        setCopiedShareLink(true);
+        showNotice(
+          isShort
+            ? `짧은 학생 공유 링크가 생성·복사되었습니다! (단어 ${vocabSet.vocabulary.length}개 포함)`
+            : `학생 공유 링크가 복사되었습니다! (단어 ${vocabSet.vocabulary.length}개 포함)`
+        );
+        window.setTimeout(() => setCopiedShareLink(false), 2400);
+      } else {
+        showNotice(
+          `짧은 학생 공유 링크가 생성되었습니다! 아래 [다시 복사] 버튼을 눌러 복사하세요.`
+        );
+      }
+    } catch {
+      const fallback = buildSharedVocabLinkSync(vocabSet);
+      setShareUrl(fallback);
+      setShareUrlStamp(vocabSet.updatedAt);
+      showError('짧은 링크 생성 중 오류가 발생해 기본 링크로 대체했습니다.');
+    } finally {
+      setCreatingShareLink(false);
     }
   };
 
@@ -346,13 +376,19 @@ export const ExtractMode: React.FC<ExtractModeProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={creatingShareLink}
               onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold text-xs md:text-sm border border-slate-700 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-sky-300 font-bold text-xs md:text-sm border border-slate-700 transition"
             >
-              {copiedShareLink ? (
+              {creatingShareLink ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>짧은 링크 생성 중...</span>
+                </>
+              ) : copiedShareLink ? (
                 <>
                   <Check className="w-4 h-4 text-emerald-400" />
-                  <span>링크 복사됨!</span>
+                  <span>짧은 링크 복사됨!</span>
                 </>
               ) : (
                 <>

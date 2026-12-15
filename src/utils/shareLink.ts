@@ -500,7 +500,8 @@ function getHashParam(key: string): string | null {
 export function hasStudentShareParams(): boolean {
   const params = new URLSearchParams(window.location.search);
   return Boolean(
-    params.get('mode') === 'student' ||
+    params.get('id') ||
+      params.get('mode') === 'student' ||
       params.get('s') ||
       params.get('z') ||
       params.get('p') ||
@@ -509,6 +510,51 @@ export function hasStudentShareParams(): boolean {
       getHashParam('v') ||
       getHashParam('s')
   );
+}
+
+/**
+ * Creates an ultra-short student share link (?id=XXXXXXXXX, ~76 chars)
+ * using dpaste.com (CORS-enabled, 365-day retention), with automatic fallback
+ * to self-contained #z= compressed hash link if offline.
+ */
+export async function createShortSharedVocabLink(
+  data: VocabSetData
+): Promise<{ url: string; isShort: boolean }> {
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  if (isSameAsDefaultPreset(data)) {
+    return { url: `${baseUrl}?mode=student&p=1`, isShort: true };
+  }
+
+  const json = buildCompactPayload(data);
+  try {
+    const body = new URLSearchParams({
+      content: json,
+      syntax: 'json',
+      expiry_days: '365',
+    });
+    const res = await fetch('https://dpaste.com/api/v2/', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: body.toString(),
+    });
+    if (res.ok) {
+      const text = (await res.text()).trim();
+      const idMatch = text.match(/dpaste\.com\/([A-Za-z0-9]+)/i);
+      if (idMatch && idMatch[1]) {
+        return {
+          url: `${baseUrl}?id=${idMatch[1]}`,
+          isShort: true,
+        };
+      }
+    }
+  } catch {
+    // Fall back to self-contained hash link below
+  }
+
+  const fallbackUrl = await buildSharedVocabLink(data);
+  return { url: fallbackUrl, isShort: false };
 }
 
 export function buildSharedVocabLinkSync(data: VocabSetData): string {
@@ -614,6 +660,20 @@ export async function parseSharedVocabFromUrlAsync(): Promise<{
 
   try {
     const params = new URLSearchParams(window.location.search);
+
+    // 1. Ultra-short ?id=XXXXXXXXX link (stored on dpaste.com)
+    const shortId = params.get('id')?.trim();
+    if (shortId && /^[A-Za-z0-9]{4,24}$/.test(shortId)) {
+      const res = await fetch(`https://dpaste.com/${shortId}.txt`);
+      if (res.ok) {
+        const text = await res.text();
+        const data = parseCompactJsonToSet(text);
+        if (data) return { isStudentEntry: true, data };
+      }
+      return null;
+    }
+
+    // 2. Deflate-compressed #z=... or ?z=...
     const zToken = getHashParam('z') || params.get('z');
     if (!zToken) return null;
 
