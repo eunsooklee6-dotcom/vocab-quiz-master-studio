@@ -17,6 +17,7 @@ import {
   Send,
   Shuffle,
   Sparkles,
+  Star,
   Trophy,
   User,
   Volume2,
@@ -30,13 +31,19 @@ import {
   type SubmitResult,
 } from '../../utils/googleSheets';
 import { appendQuizRecord } from '../../utils/quizRecords';
+import {
+  addStudyStamp,
+  loadStudyStamps,
+  type StudyStamp,
+} from '../../utils/stampStorage';
+import { StampBoard } from './StampBoard';
 
 interface VocabModeProps {
   vocabSet: VocabSetData;
   onGoToExtract?: () => void;
 }
 
-type VocabTab = 'study' | 'quiz';
+type VocabTab = 'study' | 'quiz' | 'stamps';
 type StudyView = 'flashcard' | 'grid';
 type QuizMode =
   | 'en-to-ko'
@@ -367,6 +374,9 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [autoSavedStudent, setAutoSavedStudent] = useState<string | null>(null);
   const savedRoundRef = useRef(false);
+  const stampedRoundRef = useRef(false);
+  const [stamps, setStamps] = useState<StudyStamp[]>(() => loadStudyStamps());
+  const [justEarnedStamp, setJustEarnedStamp] = useState<StudyStamp | null>(null);
   const [definitionCache, setDefinitionCache] = useState<Record<string, string>>({});
   const [loadingDef, setLoadingDef] = useState(false);
 
@@ -397,6 +407,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     setSheetResult(null);
     setAutoSavedStudent(null);
     savedRoundRef.current = false;
+    stampedRoundRef.current = false;
+    setJustEarnedStamp(null);
     setTab('quiz');
   };
 
@@ -640,6 +652,41 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     }
   }, [quizFinished, studentName, saveCurrentQuizResult]);
 
+  // Auto-award a study stamp once per completed quiz round
+  useEffect(() => {
+    if (quizFinished && questions.length > 0 && !stampedRoundRef.current) {
+      stampedRoundRef.current = true;
+      const modeLabel =
+        quizMode === 'en-to-ko'
+          ? '뜻 4지선다'
+          : quizMode === 'ko-to-en-choice'
+          ? '영어 4지선다'
+          : quizMode === 'listen-to-ko'
+          ? '소리 듣고 뜻 맞추기'
+          : quizMode === 'en-def-to-en'
+          ? '영영풀이 퀴즈'
+          : '스펠링 직접 입력';
+      const { stamp, allStamps } = addStudyStamp({
+        studentName: studentName.trim() || '학생',
+        setTitle: vocabSet.title,
+        quizModeLabel: modeLabel,
+        score: correctCount,
+        total: questions.length,
+        accuracy,
+      });
+      setStamps(allStamps);
+      setJustEarnedStamp(stamp);
+    }
+  }, [
+    quizFinished,
+    questions.length,
+    quizMode,
+    studentName,
+    vocabSet.title,
+    correctCount,
+    accuracy,
+  ]);
+
   const handleSubmitVocabScore = async () => {
     if (!studentName.trim() || savedRoundRef.current) return;
     savedRoundRef.current = true;
@@ -750,6 +797,27 @@ export const VocabMode: React.FC<VocabModeProps> = ({
             >
               <Trophy className="w-4 h-4" />
               <span>단어 퀴즈</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('stamps')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-extrabold text-xs md:text-sm transition ${
+                tab === 'stamps'
+                  ? 'bg-sky-400 text-slate-950 shadow'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <Star className="w-4 h-4 fill-current" />
+              <span>스탬프 판</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono ${
+                  tab === 'stamps'
+                    ? 'bg-slate-950/20 text-slate-950'
+                    : 'bg-amber-400/20 text-amber-300'
+                }`}
+              >
+                {stamps.length}
+              </span>
             </button>
           </div>
         </div>
@@ -1652,6 +1720,27 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                     ? '아주 잘했어요! 틀린 단어만 한 번 더 복습해 볼까요?'
                     : '좋아요! 틀린 단어를 다시 시험 보며 완전히 내 것으로 만들어요!'}
                 </p>
+
+                {justEarnedStamp && (
+                  <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+                    <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-amber-400/15 border border-amber-400/50 text-amber-200 text-xs md:text-sm font-extrabold">
+                      {justEarnedStamp.tier === 'perfect'
+                        ? '🌟 PERFECT 스탬프 획득!'
+                        : justEarnedStamp.tier === 'great'
+                        ? '🏆 GREAT 스탬프 획득!'
+                        : '⭐ GOOD 스탬프 획득!'}{' '}
+                      (누적 {stamps.length}개)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTab('stamps')}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-full bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-extrabold transition"
+                    >
+                      <span>내 스탬프 판 보기</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Wrong Words Review List */}
@@ -1925,6 +2014,15 @@ export const VocabMode: React.FC<VocabModeProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* ==================== TAB 3: STUDY STAMP BOARD ==================== */}
+      {tab === 'stamps' && (
+        <StampBoard
+          stamps={stamps}
+          onClearStamps={() => setStamps([])}
+          onStartQuiz={() => startQuiz(quizMode)}
+        />
       )}
     </div>
   );
