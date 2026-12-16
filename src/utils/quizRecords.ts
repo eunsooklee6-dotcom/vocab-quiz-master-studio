@@ -35,6 +35,17 @@ export function appendQuizRecord(record: QuizRecord): QuizRecord[] {
   return next;
 }
 
+export function markQuizRecordSynced(id: string): void {
+  const next = loadQuizRecords().map((r) =>
+    r.id === id ? { ...r, syncedToSheet: true } : r
+  );
+  try {
+    localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function clearQuizRecords(): void {
   try {
     localStorage.removeItem(RECORDS_STORAGE_KEY);

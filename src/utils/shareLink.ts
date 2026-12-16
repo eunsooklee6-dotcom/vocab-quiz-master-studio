@@ -583,6 +583,16 @@ export async function buildSharedVocabLink(data: VocabSetData): Promise<string> 
   return `${baseUrl}?mode=student#v=${encoded}`;
 }
 
+/** Same words in the same order give the same id, so "외웠어요" checks stay with their own list. */
+function fingerprintWords(vocabulary: VocabItem[]): string {
+  const text = vocabulary.map((v) => v.word.trim().toLowerCase()).join('|');
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+  }
+  return `${vocabulary.length}-${hash.toString(36)}`;
+}
+
 function parseCompactJsonToSet(json: string): VocabSetData | null {
   try {
     const parsed = JSON.parse(json) as {
@@ -609,7 +619,7 @@ function parseCompactJsonToSet(json: string): VocabSetData | null {
 
     return {
       ...DEFAULT_VOCAB_PRESET,
-      id: 'shared-vocab-set',
+      id: `shared-vocab-set-${fingerprintWords(vocabulary)}`,
       title: parsed.t || '공유된 단어장',
       subtitle: parsed.s || '문장 속 필수 단어 & 숙어 마스터',
       targetGrade: parsed.g || '한국 중학교 2학년',

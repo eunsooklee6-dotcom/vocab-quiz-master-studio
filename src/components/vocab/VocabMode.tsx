@@ -26,11 +26,10 @@ import {
 import { EASY_ENGLISH_DEFINITIONS } from '../../data/easyEnglishDefinitions';
 import type { VocabItem, VocabSetData } from '../../types/vocab';
 import {
-  DEFAULT_GOOGLE_SHEET_WEBHOOK_URL,
   submitVocabQuizToGoogleSheet,
   type SubmitResult,
 } from '../../utils/googleSheets';
-import { appendQuizRecord } from '../../utils/quizRecords';
+import { appendQuizRecord, markQuizRecordSynced } from '../../utils/quizRecords';
 import {
   addStudyStamp,
   loadStudyStamps,
@@ -179,6 +178,63 @@ function buildQuizQuestions(
       blankedExample: makeBlankedExample(item.example, item.word),
     };
   });
+}
+
+function getQuizModeLabel(mode: QuizMode): string {
+  switch (mode) {
+    case 'en-to-ko':
+      return '뜻 4지선다';
+    case 'ko-to-en-choice':
+      return '영어 4지선다';
+    case 'listen-to-ko':
+      return '소리 듣고 뜻 맞추기';
+    case 'en-def-to-en':
+      return '영영풀이 퀴즈';
+    default:
+      return '스펠링 직접 입력';
+  }
+}
+
+/** Ignore differences that are not spelling mistakes: phone-style quotes, "~" slots, spacing. */
+function normalizeTypedAnswer(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u201B\u0060\u00B4\u02BC]/g, "'")
+    .replace(/[~\u223C\u301C\uFF5E\u2026]|\.{3}/g, ' ')
+    .replace(/[.!?]+\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const DEFINITION_FALLBACK =
+  'Choose the word or expression that best completes the sentence below.';
+
+const DICTIONARY_POS: Record<string, string> = {
+  명사: 'noun',
+  동사: 'verb',
+  형용사: 'adjective',
+  부사: 'adverb',
+};
+
+/** First (most common) dictionary sense with the same part of speech as the word list. */
+function pickDictionaryDefinition(data: unknown, partOfSpeech: string): string {
+  const pos = DICTIONARY_POS[partOfSpeech.trim()];
+  if (!pos || !Array.isArray(data)) return '';
+  for (const entry of data as Array<{
+    meanings?: Array<{
+      partOfSpeech?: string;
+      definitions?: Array<{ definition?: string }>;
+    }>;
+  }>) {
+    for (const m of entry.meanings ?? []) {
+      if (m.partOfSpeech !== pos) continue;
+      for (const d of m.definitions ?? []) {
+        const cleaned = (d.definition ?? '').replace(/\s*\([^)]*\)/g, '').trim();
+        if (cleaned.split(/\s+/).length >= 3) return cleaned;
+      }
+    }
+  }
+  return '';
 }
 
 function getMasteryKey(setId: string): string {
@@ -374,6 +430,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [autoSavedStudent, setAutoSavedStudent] = useState<string | null>(null);
   const savedRoundRef = useRef(false);
+  const roundRef = useRef(0);
+  const resendRef = useRef<(() => Promise<void>) | null>(null);
   const stampedRoundRef = useRef(false);
   const [stamps, setStamps] = useState<StudyStamp[]>(() => loadStudyStamps());
   const [justEarnedStamp, setJustEarnedStamp] = useState<StudyStamp | null>(null);
@@ -404,6 +462,9 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     setCorrectCount(0);
     setWrongVocabs([]);
     setQuizFinished(false);
+    roundRef.current += 1;
+    resendRef.current = null;
+    setSubmittingSheet(false);
     setSheetResult(null);
     setAutoSavedStudent(null);
     savedRoundRef.current = false;
@@ -413,6 +474,13 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   };
 
   const currentQuestion = questions[qIndex] ?? null;
+
+  // Coming back from another tab continues the round instead of wiping it.
+  const quizInProgress = !quizFinished && (qIndex > 0 || answeredCurrent);
+  const resumeOrStartQuiz = (modeIfNew: QuizMode) => {
+    if (quizInProgress) setTab('quiz');
+    else startQuiz(modeIfNew);
+  };
 
   // Auto-play audio when a listening quiz question appears
   useEffect(() => {
@@ -456,45 +524,33 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       return;
     }
 
-    // 2. Fallback: fetch from dictionaryapi.dev and pick the shortest, simplest definition
+    const remember = (text: string) =>
+      setDefinitionCache((prev) => ({ ...prev, [key]: text }));
+
+    // 2. Idioms and phrases: a dictionary entry for one of the words would mislead
+    if (/[\s~]/.test(key)) {
+      remember(DEFINITION_FALLBACK);
+      return;
+    }
+
+    // 3. Single words: dictionaryapi.dev, matching the part of speech in the word list
     let cancelled = false;
     setLoadingDef(true);
-    const lookupWord = key.split(/\s+/)[0];
-    fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(lookupWord)}`)
+    fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled) return;
-        const candidates: string[] = [];
-        if (Array.isArray(data) && data[0]?.meanings) {
-          for (const m of data[0].meanings as Array<{ definitions?: Array<{ definition?: string }> }>) {
-            for (const d of m.definitions ?? []) {
-              if (d.definition?.trim()) {
-                const cleaned = d.definition.replace(/\s*\([^)]*\)/g, '').trim();
-                if (cleaned.length >= 10) candidates.push(cleaned);
-              }
-            }
-          }
-        }
-        // Pick the shortest clear definition (4~14 words preferred)
-        candidates.sort((a, b) => a.length - b.length);
-        const def = candidates[0] ?? '';
-        if (def) {
-          const escaped = vocab.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const masked = def.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '_____');
-          setDefinitionCache((prev) => ({ ...prev, [key]: masked }));
-        } else {
-          setDefinitionCache((prev) => ({
-            ...prev,
-            [key]: 'Choose the word or expression that best completes the sentence below.',
-          }));
-        }
+        const def = pickDictionaryDefinition(data, vocab.partOfSpeech);
+        const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        remember(
+          def
+            ? def.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '_____')
+            : DEFINITION_FALLBACK
+        );
       })
       .catch(() => {
         if (cancelled) return;
-        setDefinitionCache((prev) => ({
-          ...prev,
-          [key]: 'Choose the word or expression that best completes the sentence below.',
-        }));
+        remember(DEFINITION_FALLBACK);
       })
       .finally(() => {
         if (!cancelled) setLoadingDef(false);
@@ -522,9 +578,9 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   const handleSubmitTyping = (e: React.FormEvent) => {
     e.preventDefault();
     if (answeredCurrent || !currentQuestion || !typingInput.trim()) return;
-    const norm = (s: string) =>
-      s.trim().toLowerCase().replace(/\s+/g, ' ');
-    const ok = norm(typingInput) === norm(currentQuestion.correctAnswer);
+    const ok =
+      normalizeTypedAnswer(typingInput) ===
+      normalizeTypedAnswer(currentQuestion.correctAnswer);
     setIsCurrentCorrect(ok);
     setAnsweredCurrent(true);
     if (ok) {
@@ -568,104 +624,88 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       ? Math.round((correctCount / questions.length) * 100)
       : 0;
 
-  const saveCurrentQuizResult = useCallback(
-    async (nameToSave: string) => {
-      const trimmed = nameToSave.trim();
-      if (!trimmed) return;
-      const wrongWords =
-        wrongVocabs.length > 0
-          ? wrongVocabs.map((v) => v.word).join(', ')
-          : '없음';
-      const modeLabel =
-        quizMode === 'en-to-ko'
-          ? '뜻 4지선다'
-          : quizMode === 'ko-to-en-choice'
-          ? '영어 4지선다'
-          : quizMode === 'listen-to-ko'
-          ? '소리 듣고 뜻 맞추기'
-          : quizMode === 'en-def-to-en'
-          ? '영영풀이 퀴즈'
-          : '스펠링 직접 입력';
+  const saveCurrentQuizResult = async (nameToSave: string) => {
+    const trimmed = nameToSave.trim();
+    if (!trimmed) return;
+    const round = roundRef.current;
+    const submittedAt = new Date().toISOString();
+    const recordId = `rec-${Date.now()}`;
+    const wrongWords =
+      wrongVocabs.length > 0
+        ? wrongVocabs.map((v) => v.word).join(', ')
+        : '없음';
+    const modeLabel = getQuizModeLabel(quizMode);
 
-      const effectiveWebhookUrl =
-        vocabSet.googleSheetWebhookUrl?.trim() || DEFAULT_GOOGLE_SHEET_WEBHOOK_URL;
-      const hasWebhook = Boolean(effectiveWebhookUrl);
-      appendQuizRecord({
-        id: `rec-${Date.now()}`,
-        submittedAt: new Date().toISOString(),
-        studentName: trimmed,
-        setTitle: vocabSet.title,
-        quizModeLabel: modeLabel,
-        score: correctCount,
-        total: questions.length,
-        accuracy,
-        wrongWords,
-        syncedToSheet: hasWebhook,
-      });
-      setAutoSavedStudent(trimmed);
-
-      if (hasWebhook) {
-        setSubmittingSheet(true);
-        const res = await submitVocabQuizToGoogleSheet(effectiveWebhookUrl, {
-            submittedAt: new Date().toISOString(),
-            certificationStage: 'vocab_quiz',
-            sessionLabel: `중요 단어 퀴즈 인증 (${modeLabel})`,
-            classCode: vocabSet.classCode || 'VOCAB',
-            studentName: trimmed,
-            lessonTitle: vocabSet.title,
-            heardCoreCount: masteredIds.size,
-            totalCoreCount: vocabulary.length,
-            videoProgressPercent:
-              vocabulary.length > 0
-                ? Math.round((masteredIds.size / vocabulary.length) * 100)
-                : 0,
-            quizScore: correctCount,
-            quizTotal: questions.length,
-            quizAccuracyPercent: accuracy,
-            wrongQuizDetails: wrongWords,
-            studentNote: `단어 퀴즈 (${modeLabel}) · 암기 체크 ${masteredIds.size}/${vocabulary.length}`,
-          }
-        );
-        setSheetResult(res);
-        setSubmittingSheet(false);
-      }
-    },
-    [
-      wrongVocabs,
-      quizMode,
-      vocabSet.googleSheetWebhookUrl,
-      vocabSet.title,
-      vocabSet.classCode,
-      correctCount,
-      questions.length,
+    // Keep a local copy first; it is marked as synced only after the sheet confirms.
+    appendQuizRecord({
+      id: recordId,
+      submittedAt,
+      studentName: trimmed,
+      setTitle: vocabSet.title,
+      quizModeLabel: modeLabel,
+      score: correctCount,
+      total: questions.length,
       accuracy,
-      masteredIds.size,
-      vocabulary.length,
-    ]
-  );
+      wrongWords,
+      syncedToSheet: false,
+    });
+    setAutoSavedStudent(trimmed);
 
-  // Auto-save score immediately when quiz finishes if studentName is filled
+    const send = async () => {
+      setSubmittingSheet(true);
+      const res = await submitVocabQuizToGoogleSheet(
+        vocabSet.googleSheetWebhookUrl,
+        {
+          submittedAt,
+          certificationStage: 'vocab_quiz',
+          sessionLabel: `중요 단어 퀴즈 인증 (${modeLabel})`,
+          classCode: vocabSet.classCode || 'VOCAB',
+          studentName: trimmed,
+          lessonTitle: vocabSet.title,
+          heardCoreCount: masteredIds.size,
+          totalCoreCount: vocabulary.length,
+          videoProgressPercent:
+            vocabulary.length > 0
+              ? Math.round((masteredIds.size / vocabulary.length) * 100)
+              : 0,
+          quizScore: correctCount,
+          quizTotal: questions.length,
+          quizAccuracyPercent: accuracy,
+          wrongQuizDetails: wrongWords,
+          studentNote: `단어 퀴즈 (${modeLabel}) · 암기 체크 ${masteredIds.size}/${vocabulary.length}`,
+        }
+      );
+      if (res.ok && res.mode === 'google-sheet') markQuizRecordSynced(recordId);
+      // The student may already have started another round.
+      if (round !== roundRef.current) return;
+      setSheetResult(res);
+      setSubmittingSheet(false);
+    };
+    resendRef.current = send;
+    await send();
+  };
+
+  // Auto-save only when the name was already filled in at the moment the quiz finished.
+  // A name typed afterwards is saved with the button, so it is never cut off mid-typing.
+  const finishHandledRef = useRef(false);
   useEffect(() => {
-    if (quizFinished && studentName.trim() && !savedRoundRef.current) {
+    if (!quizFinished) {
+      finishHandledRef.current = false;
+      return;
+    }
+    if (finishHandledRef.current) return;
+    finishHandledRef.current = true;
+    if (studentName.trim() && !savedRoundRef.current) {
       savedRoundRef.current = true;
       void saveCurrentQuizResult(studentName);
     }
-  }, [quizFinished, studentName, saveCurrentQuizResult]);
+  });
 
   // Auto-award a study stamp once per completed quiz round
   useEffect(() => {
     if (quizFinished && questions.length > 0 && !stampedRoundRef.current) {
       stampedRoundRef.current = true;
-      const modeLabel =
-        quizMode === 'en-to-ko'
-          ? '뜻 4지선다'
-          : quizMode === 'ko-to-en-choice'
-          ? '영어 4지선다'
-          : quizMode === 'listen-to-ko'
-          ? '소리 듣고 뜻 맞추기'
-          : quizMode === 'en-def-to-en'
-          ? '영영풀이 퀴즈'
-          : '스펠링 직접 입력';
+      const modeLabel = getQuizModeLabel(quizMode);
       const { stamp, allStamps } = addStudyStamp({
         studentName: studentName.trim() || '학생',
         setTitle: vocabSet.title,
@@ -788,7 +828,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => startQuiz(quizMode)}
+              onClick={() => setTab('quiz')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-extrabold text-xs md:text-sm transition ${
                 tab === 'quiz'
                   ? 'bg-amber-400 text-slate-950 shadow'
@@ -890,10 +930,14 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
               <button
                 type="button"
-                onClick={() => startQuiz('en-to-ko')}
+                onClick={() => resumeOrStartQuiz('en-to-ko')}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs md:text-sm transition shadow"
               >
-                <span>바로 단어 퀴즈 도전</span>
+                <span>
+                  {quizInProgress
+                    ? `풀던 퀴즈 이어서 (${qIndex + 1}/${questions.length})`
+                    : '바로 단어 퀴즈 도전'}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -917,7 +961,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => startQuiz('en-to-ko')}
+                  onClick={() => resumeOrStartQuiz('en-to-ko')}
                   className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm"
                 >
                   단어 퀴즈 시작하기 →
@@ -1813,14 +1857,32 @@ export const VocabMode: React.FC<VocabModeProps> = ({
               <div className="rounded-2xl bg-slate-950/90 border border-slate-800 p-4 md:p-5 space-y-3">
                 {autoSavedStudent ? (
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="text-sm font-extrabold text-emerald-300">
-                        ✓ {autoSavedStudent} 학생의 점수 ({correctCount}/{questions.length}, {accuracy}%)가 데이터로 자동 저장되었습니다!
-                      </div>
-                      {sheetResult && (
-                        <p className="text-xs font-bold text-sky-300">
-                          ✓ {sheetResult.message}
-                        </p>
+                    <div className="space-y-1.5">
+                      {submittingSheet || !sheetResult ? (
+                        <div className="text-sm font-extrabold text-sky-300">
+                          {autoSavedStudent} 학생의 점수를 저장하는 중입니다...
+                        </div>
+                      ) : sheetResult.ok ? (
+                        <div className="text-sm font-extrabold text-emerald-300">
+                          ✓ {autoSavedStudent} 학생의 점수 ({correctCount}/{questions.length}, {accuracy}%)가 선생님 구글 시트에 저장되었습니다!
+                        </div>
+                      ) : (
+                        <>
+                          <div className="text-sm font-extrabold text-amber-300">
+                            ⚠ {autoSavedStudent} 학생의 점수가 시트에 저장됐는지 확인하지 못했습니다
+                          </div>
+                          <p className="text-xs font-bold text-slate-300">
+                            {sheetResult.message}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void resendRef.current?.()}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm transition"
+                          >
+                            <Send className="w-4 h-4" />
+                            <span>다시 보내기</span>
+                          </button>
+                        </>
                       )}
                     </div>
                     <button
@@ -1833,68 +1895,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                           <Check className="w-4 h-4 text-emerald-400" />
                           <span>복사됨!</span>
                         </>
-                      ) : quizMode === 'en-def-to-en' ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="text-xs md:text-sm font-bold text-rose-300">
-                        영영풀이를 읽고 알맞은 영어 단어를 고르세요
-                      </span>
-                    </div>
-                    {(() => {
-                      const key = currentQuestion.vocab.word.trim().toLowerCase();
-                      const defText =
-                        currentQuestion.vocab.englishDefinition?.trim() ||
-                        definitionCache[key] ||
-                        '';
-                      return (
-                        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 md:p-5 space-y-2.5">
-                          {loadingDef && !defText ? (
-                            <p className="text-sm text-slate-400">
-                              영영풀이를 불러오는 중...
-                            </p>
-                          ) : (
-                            <>
-                              <p className="text-lg md:text-2xl font-bold text-white leading-relaxed">
-                                “{defText}”
-                              </p>
-                              {defText && (
-                                <button
-                                  type="button"
-                                  onClick={() => speakEnglish(defText, 0.88)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold transition"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                  영영풀이 듣기
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {currentQuestion.blankedExample && (
-                      <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 p-3 text-xs md:text-base font-semibold text-slate-300">
-                        예문: “{currentQuestion.blankedExample}”
-                      </div>
-                    )}
-
-                    {!showHint ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowHint(true)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-amber-300 transition"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        한국어 뜻 힌트 보기
-                      </button>
-                    ) : (
-                      <div className="text-lg md:text-xl font-extrabold text-emerald-300">
-                        뜻 힌트: {currentQuestion.vocab.meaning}
-                      </div>
-                    )}
-                  </div>
-                ) : (
+                      ) : (
                         <>
                           <ClipboardCopy className="w-4 h-4 text-sky-400" />
                           <span>결과 요약 복사</span>
@@ -1902,71 +1903,10 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                       )}
                     </button>
                   </div>
-                ) : quizMode === 'en-def-to-en' ? (
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="text-xs md:text-sm font-bold text-rose-300">
-                        영영풀이를 읽고 알맞은 영어 단어를 고르세요
-                      </span>
-                    </div>
-                    {(() => {
-                      const key = currentQuestion.vocab.word.trim().toLowerCase();
-                      const defText =
-                        currentQuestion.vocab.englishDefinition?.trim() ||
-                        definitionCache[key] ||
-                        '';
-                      return (
-                        <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 md:p-5 space-y-2.5">
-                          {loadingDef && !defText ? (
-                            <p className="text-sm text-slate-400">
-                              영영풀이를 불러오는 중...
-                            </p>
-                          ) : (
-                            <>
-                              <p className="text-lg md:text-2xl font-bold text-white leading-relaxed">
-                                “{defText}”
-                              </p>
-                              {defText && (
-                                <button
-                                  type="button"
-                                  onClick={() => speakEnglish(defText, 0.88)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-bold transition"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                  영영풀이 듣기
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {currentQuestion.blankedExample && (
-                      <div className="rounded-xl bg-slate-900/70 border border-slate-800/80 p-3 text-xs md:text-base font-semibold text-slate-300">
-                        예문: “{currentQuestion.blankedExample}”
-                      </div>
-                    )}
-
-                    {!showHint ? (
-                      <button
-                        type="button"
-                        onClick={() => setShowHint(true)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-amber-300 transition"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        한국어 뜻 힌트 보기
-                      </button>
-                    ) : (
-                      <div className="text-lg md:text-xl font-extrabold text-emerald-300">
-                        뜻 힌트: {currentQuestion.vocab.meaning}
-                      </div>
-                    )}
-                  </div>
                 ) : (
                   <>
                     <div className="text-xs md:text-sm font-extrabold text-amber-300">
-                      이름을 입력하면 점수가 성적 데이터에 바로 저장됩니다
+                      이름을 끝까지 입력한 뒤 [이름으로 데이터 저장하기]를 눌러 주세요
                     </div>
                     <div className="flex flex-wrap items-center gap-2.5">
                       <div className="flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700 px-3 py-2.5">
@@ -2022,7 +1962,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
           stamps={stamps}
           studentName={studentName}
           onUpdateStamps={setStamps}
-          onStartQuiz={() => startQuiz(quizMode)}
+          onStartQuiz={() => resumeOrStartQuiz(quizMode)}
         />
       )}
     </div>

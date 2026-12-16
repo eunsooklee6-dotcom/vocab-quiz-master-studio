@@ -201,26 +201,61 @@ export async function submitVocabQuizToGoogleSheet(
       };
     }
 
-    await fetch(url, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify(payload),
-    });
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        ok: false,
+        mode: 'google-sheet',
+        message: '인터넷이 끊겨 있습니다. 연결한 뒤 [다시 보내기]를 눌러 주세요.',
+      };
+    }
 
-    return {
-      ok: true,
-      mode: 'google-sheet',
-      message: '단어 퀴즈 인증 기록이 선생님 구글 시트로 전송되었습니다!',
-    };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '네트워크 오류';
-    return {
-      ok: false,
-      mode: 'google-sheet',
-      message: `구글 시트 전송 중 오류가 발생했습니다: ${msg}`,
-    };
+    // text/plain keeps this a "simple" request, so the Apps Script reply can be read
+    // and success is reported only when the script really confirmed the row.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const text = (await res.text()).trim();
+      if (res.ok && isSheetConfirmation(text)) {
+        return {
+          ok: true,
+          mode: 'google-sheet',
+          message: '단어 퀴즈 점수가 선생님 구글 시트에 저장되었습니다!',
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Network error, blocked reply or timeout: the row may or may not exist.
+  }
+  return {
+    ok: false,
+    mode: 'google-sheet',
+    message:
+      '선생님께 시트를 확인해 달라고 말하고, 점수가 없으면 [다시 보내기]를 눌러 주세요.',
+  };
+}
+
+/** Apps Script shows its own errors as an HTML page with status 200, so check the body. */
+function isSheetConfirmation(text: string): boolean {
+  if (!text || text.startsWith('<')) return false;
+  try {
+    const body = JSON.parse(text) as {
+      ok?: unknown;
+      success?: unknown;
+      error?: unknown;
+    } | null;
+    if (!body || typeof body !== 'object') return false;
+    return (body.ok === true || body.success === true) && !body.error;
+  } catch {
+    return /^(ok|success|저장|완료)/i.test(text);
   }
 }
