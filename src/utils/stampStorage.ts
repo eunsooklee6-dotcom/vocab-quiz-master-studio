@@ -110,9 +110,8 @@ export function getStampLevelInfo(count: number): {
   emoji: string;
   nextGoal: number;
 } {
-  if (count >= 30) return { title: '전설의 어휘왕', emoji: '👑', nextGoal: 50 };
-  if (count >= 20) return { title: '단어 그랜드마스터', emoji: '🏆', nextGoal: 30 };
-  if (count >= 10) return { title: '성실한 단어 마스터', emoji: '🏅', nextGoal: 20 };
-  if (count >= 5) return { title: '꾸준한 어휘 탐험가', emoji: '🧭', nextGoal: 10 };
-  return { title: '새싹 도전자', emoji: '🌱', nextGoal: 5 };
+  if (count >= 21) return { title: '21일 미션 완주왕', emoji: '👑', nextGoal: 42 };
+  if (count >= 14) return { title: '3주차 단어 마스터', emoji: '🏅', nextGoal: 21 };
+  if (count >= 7) return { title: '2주차 어휘 탐험가', emoji: '🧭', nextGoal: 21 };
+  return { title: '1주차 새싹 도전자', emoji: '🌱', nextGoal: 21 };
 }

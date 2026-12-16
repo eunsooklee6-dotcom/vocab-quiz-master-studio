@@ -34,8 +34,8 @@ export const StampBoard: React.FC<StampBoardProps> = ({
   const perfectCount = stamps.filter((s) => s.tier === 'perfect').length;
   const level = getStampLevelInfo(stamps.length);
 
-  // Expand board in multiples of 10 (min 10 slots)
-  const totalSlots = Math.max(10, Math.ceil((stamps.length + 1) / 10) * 10);
+  // 21-day habit mission sheet (21 slots: 7 days x 3 weeks; expands to 42 after 21)
+  const totalSlots = Math.max(21, Math.ceil(stamps.length / 21) * 21);
   const slots = Array.from({ length: totalSlots }, (_, idx) => stamps[idx] ?? null);
 
   const handleCopySummary = async () => {
@@ -65,10 +65,10 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
               <span>현재 등급: {level.title}</span>
             </div>
             <h2 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
-              나의 꾸준함 스탬프 판
+              21일 단어 습관 미션 스탬프 판
             </h2>
             <p className="text-xs md:text-sm text-slate-400">
-              단어 퀴즈를 끝까지 완료할 때마다 스탬프가 쾅! 찍힙니다. 매일 꾸준히 모아보세요!
+              단어 퀴즈를 끝까지 완료할 때마다 스탬프가 쾅! 21칸을 모두 채워 영어 단어 습관을 완성해 보세요!
             </p>
           </div>
 
@@ -143,11 +143,19 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs font-bold">
             <span className="text-slate-300">
-              다음 목표 ({level.nextGoal}개)까지{' '}
-              <span className="text-amber-300">
-                {Math.max(0, level.nextGoal - stamps.length)}개
-              </span>{' '}
-              남았어요!
+              {stamps.length >= 21 ? (
+                <span className="text-amber-300">
+                  🎉 21일 미션 완주 성공! 다음 21일({level.nextGoal}개) 도전 중!
+                </span>
+              ) : (
+                <>
+                  21일 미션 완주까지{' '}
+                  <span className="text-amber-300">
+                    {21 - stamps.length}개
+                  </span>{' '}
+                  남았어요!
+                </>
+              )}
             </span>
             <span className="text-amber-300 font-mono">
               {Math.min(100, Math.round((stamps.length / level.nextGoal) * 100))}%
@@ -167,12 +175,12 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
         </div>
       </section>
 
-      {/* Visual Stamp Grid (10 slots per sheet) */}
+      {/* Visual 21-Day Stamp Grid (7 cols x 3 rows on desktop, 3 cols on mobile) */}
       <section className="rounded-3xl bg-slate-900/95 border border-slate-800 p-5 md:p-6 shadow-xl space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm md:text-base font-extrabold text-white">
             <Award className="w-5 h-5 text-amber-400" />
-            <span>스탬프 도장판 ({stamps.length} / {totalSlots})</span>
+            <span>21일 미션 도장판 ({stamps.length} / {totalSlots})</span>
           </div>
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <span>🌟 100점</span>
@@ -181,30 +189,39 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-7 gap-2.5">
           {slots.map((stamp, idx) => {
             const num = idx + 1;
-            const isMilestone = num % 5 === 0;
+            const isFinal = num % 21 === 0;
+            const isWeekly = num % 7 === 0;
 
             if (!stamp) {
               return (
                 <div
                   key={`empty-${num}`}
-                  className={`rounded-2xl border-2 border-dashed p-3 min-h-[116px] flex flex-col items-center justify-center gap-1.5 text-center transition ${
-                    isMilestone
-                      ? 'border-amber-500/35 bg-amber-500/[0.04]'
+                  className={`rounded-2xl border-2 border-dashed p-2.5 min-h-[104px] flex flex-col items-center justify-center gap-1 text-center transition ${
+                    isFinal
+                      ? 'border-amber-400/60 bg-amber-400/[0.08]'
+                      : isWeekly
+                      ? 'border-emerald-500/40 bg-emerald-500/[0.05]'
                       : 'border-slate-800 bg-slate-950/50'
                   }`}
                 >
-                  {isMilestone ? (
-                    <Gift className="w-5 h-5 text-amber-400/70" />
+                  {isFinal ? (
+                    <span className="text-xl">👑</span>
+                  ) : isWeekly ? (
+                    <Gift className="w-5 h-5 text-emerald-400/80" />
                   ) : (
-                    <div className="w-8 h-8 rounded-full border border-dashed border-slate-700 flex items-center justify-center text-xs font-mono font-bold text-slate-600">
+                    <div className="w-7 h-7 rounded-full border border-dashed border-slate-700 flex items-center justify-center text-xs font-mono font-bold text-slate-500">
                       {num}
                     </div>
                   )}
-                  <span className="text-[11px] font-bold text-slate-500">
-                    {isMilestone ? `#${num} 보너스 칸` : `${num}번째 도전`}
+                  <span className="text-[10px] font-bold text-slate-400">
+                    {isFinal
+                      ? `DAY ${num} 완주!`
+                      : isWeekly
+                      ? `DAY ${num} 보너스`
+                      : `DAY ${num}`}
                   </span>
                 </div>
               );
@@ -224,7 +241,7 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
 
             const tierLabel =
               stamp.tier === 'perfect'
-                ? '🌟 PERFECT'
+                ? '🌟 100'
                 : stamp.tier === 'great'
                 ? '🏆 GREAT'
                 : '⭐ GOOD';
@@ -232,19 +249,19 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
             return (
               <div
                 key={stamp.id}
-                className={`relative rounded-2xl border-2 p-3 min-h-[116px] flex flex-col items-center justify-center gap-1 text-center shadow-lg ${tierStyle}`}
-                title={`${stamp.studentName} · ${stamp.setTitle} · ${stamp.quizModeLabel}`}
+                className={`relative rounded-2xl border-2 p-2.5 min-h-[104px] flex flex-col items-center justify-center gap-1 text-center shadow-lg ${tierStyle}`}
+                title={`DAY ${num} · ${stamp.studentName} · ${stamp.setTitle} · ${stamp.quizModeLabel}`}
               >
-                <span className="absolute top-1.5 left-2 text-[10px] font-mono opacity-60">
-                  #{num}
+                <span className="absolute top-1 left-1.5 text-[9px] font-mono opacity-70">
+                  D-{num}
                 </span>
-                <div className="-rotate-6 px-2.5 py-1 rounded-full border-2 border-current text-xs font-extrabold tracking-tight shadow-sm">
+                <div className="-rotate-6 px-2 py-0.5 rounded-full border-2 border-current text-[11px] font-extrabold tracking-tight shadow-sm">
                   {tierLabel}
                 </div>
-                <div className="text-sm font-extrabold text-white font-mono mt-1">
-                  {stamp.score}/{stamp.total} ({stamp.accuracy}%)
+                <div className="text-xs font-extrabold text-white font-mono mt-0.5">
+                  {stamp.score}/{stamp.total}
                 </div>
-                <div className="text-[11px] text-slate-300 truncate max-w-full">
+                <div className="text-[10px] text-slate-300 truncate max-w-full">
                   {dateStr} · {stamp.studentName}
                 </div>
               </div>
