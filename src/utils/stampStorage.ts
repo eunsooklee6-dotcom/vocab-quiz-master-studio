@@ -1,4 +1,6 @@
-export type StampTier = 'perfect' | 'great' | 'good';
+export type StampTier = 'perfect' | 'great' | 'good' | 'revive';
+
+export const MAX_REVIVE_TICKETS = 3;
 
 export interface StudyStamp {
   id: string;
@@ -70,6 +72,65 @@ export function addStudyStamp(params: {
     // Ignore storage quota errors
   }
   return { stamp, allStamps };
+}
+
+export function getUsedReviveCount(stamps: StudyStamp[]): number {
+  return stamps.filter((s) => s.tier === 'revive').length;
+}
+
+export function getRemainingReviveTickets(stamps: StudyStamp[]): number {
+  return Math.max(0, MAX_REVIVE_TICKETS - getUsedReviveCount(stamps));
+}
+
+/**
+ * Uses 1 revive/exemption ticket (out of 3) so a missed day (sick/travel)
+ * does not break the 21-day mission or study streak.
+ * Automatically rescues yesterday if yesterday was the missed gap, otherwise stamps today.
+ */
+export function useReviveTicket(
+  studentName?: string
+): { ok: true; stamp: StudyStamp; allStamps: StudyStamp[]; rescuedYesterday: boolean } | { ok: false; reason: string } {
+  const existing = loadStudyStamps();
+  if (getRemainingReviveTickets(existing) <= 0) {
+    return { ok: false, reason: '부활권(면제권) 3장을 모두 사용했습니다.' };
+  }
+
+  const uniqueDates = new Set(existing.map((s) => s.dateKey));
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const twoDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2);
+
+  const yesterdayKey = getLocalDateKey(yesterday);
+  const twoDaysAgoKey = getLocalDateKey(twoDaysAgo);
+
+  // If they studied 2 days ago and missed yesterday, rescue yesterday to keep streak alive!
+  const shouldRescueYesterday =
+    !uniqueDates.has(yesterdayKey) && uniqueDates.has(twoDaysAgoKey);
+
+  const targetDate = shouldRescueYesterday ? yesterday : now;
+  const targetDateKey = getLocalDateKey(targetDate);
+
+  const stamp: StudyStamp = {
+    id: `revive-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    earnedAt: targetDate.toISOString(),
+    dateKey: targetDateKey,
+    studentName: studentName?.trim() || existing[existing.length - 1]?.studentName || '학생',
+    setTitle: shouldRescueYesterday ? '어제 결석 부활' : '오늘 결석 면제',
+    quizModeLabel: '부활권(면제권)',
+    score: 0,
+    total: 0,
+    accuracy: 100,
+    tier: 'revive',
+  };
+
+  const allStamps = [...existing, stamp];
+  try {
+    localStorage.setItem(STAMPS_STORAGE_KEY, JSON.stringify(allStamps));
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return { ok: true, stamp, allStamps, rescuedYesterday: shouldRescueYesterday };
 }
 
 export function clearStudyStamps(): void {

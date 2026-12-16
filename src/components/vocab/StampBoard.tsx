@@ -6,33 +6,58 @@ import {
   ClipboardCopy,
   Flame,
   Gift,
+  Shield,
   Star,
   Trash2,
   Trophy,
 } from 'lucide-react';
 import {
+  MAX_REVIVE_TICKETS,
   clearStudyStamps,
   computeStudyStreak,
+  getRemainingReviveTickets,
   getStampLevelInfo,
+  useReviveTicket,
   type StudyStamp,
 } from '../../utils/stampStorage';
 
 interface StampBoardProps {
   stamps: StudyStamp[];
-  onClearStamps: () => void;
+  studentName?: string;
+  onUpdateStamps: (next: StudyStamp[]) => void;
   onStartQuiz: () => void;
 }
 
 export const StampBoard: React.FC<StampBoardProps> = ({
   stamps,
-  onClearStamps,
+  studentName,
+  onUpdateStamps,
   onStartQuiz,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [reviveNotice, setReviveNotice] = useState<string | null>(null);
 
   const streak = computeStudyStreak(stamps);
   const perfectCount = stamps.filter((s) => s.tier === 'perfect').length;
+  const remainingRevives = getRemainingReviveTickets(stamps);
   const level = getStampLevelInfo(stamps.length);
+
+  const handleUseRevive = () => {
+    if (remainingRevives <= 0) return;
+    const confirmed = window.confirm(
+      `🛡️ 부활권(결석 면제권) 1장을 사용할까요?\n아픈 날이나 여행으로 빠진 날도 21일 미션과 연속 기록을 지킬 수 있어요! (남은 부활권: ${remainingRevives}장)`
+    );
+    if (!confirmed) return;
+    const res = useReviveTicket(studentName);
+    if (res.ok) {
+      onUpdateStamps(res.allStamps);
+      setReviveNotice(
+        res.rescuedYesterday
+          ? '🛡️ 부활권 사용 완료! 어제 결석이 복구되어 연속 학습 기록이 이어집니다!'
+          : '🛡️ 부활권(면제권) 사용 완료! 오늘 도장 칸이 안전하게 지켜졌습니다!'
+      );
+    }
+  };
 
   // 21-day habit mission sheet (21 slots: 7 days x 3 weeks; expands to 42 after 21)
   const totalSlots = Math.max(21, Math.ceil(stamps.length / 21) * 21);
@@ -173,6 +198,58 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
             />
           </div>
         </div>
+
+        {/* Revive / Exemption Tickets (3 tickets for 21-day survival mission) */}
+        <div className="rounded-2xl bg-violet-500/10 border border-violet-400/35 p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs md:text-sm font-extrabold text-violet-200">
+                <Shield className="w-4 h-4 text-violet-400" />
+                <span>부활권 (결석 면제권)</span>
+              </span>
+              <div className="flex items-center gap-1">
+                {Array.from({ length: MAX_REVIVE_TICKETS }, (_, i) => {
+                  const active = i < remainingRevives;
+                  return (
+                    <span
+                      key={i}
+                      className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                        active
+                          ? 'bg-violet-500/25 border-violet-400/60 text-violet-100'
+                          : 'bg-slate-900/70 border-slate-700 text-slate-600 line-through'
+                      }`}
+                    >
+                      🛡️ {i + 1}
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="text-xs font-extrabold text-amber-300">
+                남은 {remainingRevives} / {MAX_REVIVE_TICKETS}장
+              </span>
+            </div>
+            <p className="text-[11px] md:text-xs text-slate-300">
+              가족 여행이나 아픈 날에 하루 빠져도 포기하지 마세요! 부활권을 쓰면 연속 기록과 21일 도장판이 지켜집니다.
+            </p>
+            {reviveNotice && (
+              <p className="text-xs font-extrabold text-emerald-300 pt-0.5">
+                {reviveNotice}
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={remainingRevives <= 0}
+            onClick={handleUseRevive}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-white font-extrabold text-xs md:text-sm transition shadow shrink-0"
+          >
+            <Shield className="w-4 h-4" />
+            <span>
+              {remainingRevives > 0 ? '부활권 1장 쓰기' : '부활권 모두 사용'}
+            </span>
+          </button>
+        </div>
       </section>
 
       {/* Visual 21-Day Stamp Grid (7 cols x 3 rows on desktop, 3 cols on mobile) */}
@@ -186,6 +263,7 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
             <span>🌟 100점</span>
             <span>🏆 80점+</span>
             <span>⭐ 완료</span>
+            <span>🛡️ 부활권</span>
           </div>
         </div>
 
@@ -233,14 +311,18 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
             });
 
             const tierStyle =
-              stamp.tier === 'perfect'
+              stamp.tier === 'revive'
+                ? 'border-violet-400/70 bg-gradient-to-br from-violet-500/25 to-fuchsia-500/10 text-violet-200'
+                : stamp.tier === 'perfect'
                 ? 'border-amber-400/70 bg-gradient-to-br from-amber-500/20 to-orange-500/10 text-amber-200'
                 : stamp.tier === 'great'
                 ? 'border-emerald-400/60 bg-gradient-to-br from-emerald-500/20 to-teal-500/10 text-emerald-200'
                 : 'border-sky-400/60 bg-gradient-to-br from-sky-500/20 to-indigo-500/10 text-sky-200';
 
             const tierLabel =
-              stamp.tier === 'perfect'
+              stamp.tier === 'revive'
+                ? '🛡️ 부활권'
+                : stamp.tier === 'perfect'
                 ? '🌟 100'
                 : stamp.tier === 'great'
                 ? '🏆 GREAT'
@@ -259,7 +341,9 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
                   {tierLabel}
                 </div>
                 <div className="text-xs font-extrabold text-white font-mono mt-0.5">
-                  {stamp.score}/{stamp.total}
+                  {stamp.tier === 'revive'
+                    ? '결석 면제'
+                    : `${stamp.score}/${stamp.total}`}
                 </div>
                 <div className="text-[10px] text-slate-300 truncate max-w-full">
                   {dateStr} · {stamp.studentName}
@@ -282,7 +366,8 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
               onClick={() => {
                 if (window.confirm('이 기기에 저장된 스탬프 기록을 모두 초기화할까요?')) {
                   clearStudyStamps();
-                  onClearStamps();
+                  onUpdateStamps([]);
+                  setReviveNotice(null);
                 }
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold transition"
@@ -300,7 +385,13 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span>
-                    {s.tier === 'perfect' ? '🌟' : s.tier === 'great' ? '🏆' : '⭐'}
+                    {s.tier === 'revive'
+                      ? '🛡️'
+                      : s.tier === 'perfect'
+                      ? '🌟'
+                      : s.tier === 'great'
+                      ? '🏆'
+                      : '⭐'}
                   </span>
                   <span className="font-extrabold text-white">{s.studentName}</span>
                   <span className="text-slate-400 truncate max-w-[180px] md:max-w-xs">
@@ -312,7 +403,9 @@ ${latest ? `- 최근 기록: ${latest.studentName} · ${latest.setTitle} (${late
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
                   <span className="font-mono font-extrabold text-emerald-300">
-                    {s.score}/{s.total} ({s.accuracy}%)
+                    {s.tier === 'revive'
+                      ? '면제 완료'
+                      : `${s.score}/${s.total} (${s.accuracy}%)`}
                   </span>
                   <span className="text-[11px] text-slate-500">
                     {new Date(s.earnedAt).toLocaleString('ko-KR', {

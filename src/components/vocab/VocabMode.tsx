@@ -2020,7 +2020,8 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       {tab === 'stamps' && (
         <StampBoard
           stamps={stamps}
-          onClearStamps={() => setStamps([])}
+          studentName={studentName}
+          onUpdateStamps={setStamps}
           onStartQuiz={() => startQuiz(quizMode)}
         />
       )}
