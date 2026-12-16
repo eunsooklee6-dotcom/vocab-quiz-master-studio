@@ -1,5 +1,16 @@
 export const DEFAULT_GOOGLE_SHEET_WEBHOOK_URL =
+  'https://script.google.com/macros/s/AKfycby5NPpiQNM0F8RywvkX2LQKIRdSjRcBGeY5Obhpw3GJA8lhJQscWfIb5CYT0ejeYjqw/exec';
+
+const LEGACY_WEBHOOK_URL =
   'https://script.google.com/macros/s/AKfycbw2vJCjNVcjEnZMJrDK68QcriBjs-7AU8B6c3APPLxKIgdYl0z01oFZ5NNdhEz7k2C8/exec';
+
+export function resolveWebhookUrl(url?: string): string {
+  const trimmed = url?.trim();
+  if (!trimmed || trimmed === LEGACY_WEBHOOK_URL) {
+    return DEFAULT_GOOGLE_SHEET_WEBHOOK_URL;
+  }
+  return trimmed;
+}
 
 export interface VocabSubmissionPayload {
   submittedAt: string;
@@ -46,7 +57,7 @@ export async function fetchRecordsFromGoogleSheet(
   records: SheetStudentRecord[];
   message?: string;
 }> {
-  const url = (webhookUrl?.trim() || DEFAULT_GOOGLE_SHEET_WEBHOOK_URL).trim();
+  const url = resolveWebhookUrl(webhookUrl);
   if (!url) {
     return { ok: false, records: [], message: '구글 시트 웹훅 URL이 설정되지 않았습니다.' };
   }
@@ -169,7 +180,7 @@ export async function submitVocabQuizToGoogleSheet(
   webhookUrl: string | undefined,
   payload: VocabSubmissionPayload
 ): Promise<SubmitResult> {
-  const url = webhookUrl?.trim();
+  const url = resolveWebhookUrl(webhookUrl);
 
   if (!url) {
     return {

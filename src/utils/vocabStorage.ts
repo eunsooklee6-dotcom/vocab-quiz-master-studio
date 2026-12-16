@@ -1,6 +1,6 @@
 import { DEFAULT_VOCAB_PRESET } from '../data/defaultVocabPreset';
 import type { VocabItem, VocabSetData } from '../types/vocab';
-import { DEFAULT_GOOGLE_SHEET_WEBHOOK_URL } from './googleSheets';
+import { resolveWebhookUrl } from './googleSheets';
 
 const STORAGE_KEY = 'vqms_vocab_set_v2';
 
@@ -16,8 +16,7 @@ export function loadVocabSetFromStorage(): VocabSetData {
       ...DEFAULT_VOCAB_PRESET,
       ...parsed,
       schemaVersion: '2.0',
-      googleSheetWebhookUrl:
-        parsed.googleSheetWebhookUrl?.trim() || DEFAULT_GOOGLE_SHEET_WEBHOOK_URL,
+      googleSheetWebhookUrl: resolveWebhookUrl(parsed.googleSheetWebhookUrl),
       vocabulary: parsed.vocabulary,
     };
   } catch {
