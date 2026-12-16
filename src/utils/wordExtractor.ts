@@ -1,3 +1,4 @@
+import { findCoreVocabByExample, findCoreVocabByWord } from '../data/coreVocabulary';
 import { MINI_DICTIONARY, type DictEntry } from '../data/miniDictionary';
 import type { VocabItem } from '../types/vocab';
 import { generateGradeExampleSentence } from './exampleGenerator';
@@ -166,8 +167,11 @@ function extractBracketedVocabulary(
       break;
     }
 
+    // 예문까지 일치하는 검수된 뜻 → 내장 사전 → 검수된 단어 → 원형 추정 순으로 찾는다.
     const dictEntry =
+      findCoreVocabByExample(rawWord, example) ??
       MINI_DICTIONARY[normalizedKey] ??
+      findCoreVocabByWord(rawWord) ??
       lookupWithLemma(normalizedKey)?.entry ??
       null;
 
