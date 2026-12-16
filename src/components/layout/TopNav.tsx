@@ -7,6 +7,7 @@ interface TopNavProps {
   setTitle: string;
   vocabCount: number;
   isStudentLinkMode: boolean;
+  isDashboardOnlyMode?: boolean;
   onChangeMode: (mode: AppMode) => void;
 }
 
@@ -15,6 +16,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   setTitle,
   vocabCount,
   isStudentLinkMode,
+  isDashboardOnlyMode = false,
   onChangeMode,
 }) => {
   return (
@@ -37,12 +39,19 @@ export const TopNav: React.FC<TopNavProps> = ({
           </div>
         </div>
 
-        {/* Student Share Link: Locked to Study & Quiz Only */}
+        {/* Student Share Link or Dedicated Dashboard Link */}
         {isStudentLinkMode ? (
           <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600/25 border border-emerald-400/40 text-emerald-200 font-extrabold text-xs md:text-sm shrink-0">
             <ClipboardCheck className="w-4 h-4" />
             <span>학생 단어 학습 · 퀴즈</span>
           </span>
+        ) : isDashboardOnlyMode ? (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 font-extrabold text-xs md:text-sm">
+              <BarChart3 className="w-4 h-4" />
+              <span>교사용 현황 대시보드</span>
+            </span>
+          </div>
         ) : (
           <nav className="flex items-center p-1 rounded-2xl bg-slate-900 border border-slate-800 gap-1">
             <button

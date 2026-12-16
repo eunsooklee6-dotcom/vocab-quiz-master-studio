@@ -18,13 +18,19 @@ import { DashboardMode } from './components/dashboard/DashboardMode';
 export const App: React.FC = () => {
   const [sharedSync] = useState(() => parseSharedVocabFromUrlSync());
   const [isStudentLinkMode] = useState<boolean>(() => hasStudentShareParams());
+  const [isDashboardOnlyMode] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return !hasStudentShareParams() && params.get('mode') === 'dashboard';
+  });
   const [loadingShared, setLoadingShared] = useState<boolean>(
     () => isStudentLinkMode && !sharedSync
   );
   const [sharedError, setSharedError] = useState<boolean>(false);
-  const [mode, setMode] = useState<AppMode>(() =>
-    isStudentLinkMode ? 'learn' : 'extract'
-  );
+  const [mode, setMode] = useState<AppMode>(() => {
+    if (isStudentLinkMode) return 'learn';
+    if (isDashboardOnlyMode) return 'dashboard';
+    return 'extract';
+  });
   const [vocabSet, setVocabSet] = useState<VocabSetData>(() =>
     sharedSync ? sharedSync.data : loadVocabSetFromStorage()
   );
@@ -72,6 +78,7 @@ export const App: React.FC = () => {
         setTitle={vocabSet.title}
         vocabCount={vocabSet.vocabulary.length}
         isStudentLinkMode={isStudentLinkMode}
+        isDashboardOnlyMode={isDashboardOnlyMode}
         onChangeMode={setMode}
       />
 
