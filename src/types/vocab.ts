@@ -1,4 +1,4 @@
-export type AppMode = 'extract' | 'learn';
+export type AppMode = 'extract' | 'learn' | 'dashboard';
 
 export interface VocabItem {
   id: string;

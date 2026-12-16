@@ -13,6 +13,7 @@ import {
 import { TopNav } from './components/layout/TopNav';
 import { ExtractMode } from './components/extract/ExtractMode';
 import { VocabMode } from './components/vocab/VocabMode';
+import { DashboardMode } from './components/dashboard/DashboardMode';
 
 export const App: React.FC = () => {
   const [sharedSync] = useState(() => parseSharedVocabFromUrlSync());
@@ -100,6 +101,9 @@ export const App: React.FC = () => {
                 onResetPreset={handleResetPreset}
                 onStartLearning={() => setMode('learn')}
               />
+            )}
+            {!isStudentLinkMode && mode === 'dashboard' && (
+              <DashboardMode webhookUrl={vocabSet.googleSheetWebhookUrl} />
             )}
             {(isStudentLinkMode || mode === 'learn') && (
               <VocabMode

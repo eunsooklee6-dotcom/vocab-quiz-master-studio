@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, ClipboardCheck, Sparkles, Trophy } from 'lucide-react';
+import { BarChart3, BookOpen, ClipboardCheck, Sparkles, Trophy } from 'lucide-react';
 import type { AppMode } from '../../types/vocab';
 
 interface TopNavProps {
@@ -69,6 +69,19 @@ export const TopNav: React.FC<TopNavProps> = ({
             >
               <Trophy className="w-4 h-4" />
               <span>단어 학습 & 퀴즈</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChangeMode('dashboard')}
+              className={`inline-flex items-center gap-1.5 px-3.5 md:px-5 py-2 md:py-2.5 rounded-xl font-extrabold text-xs md:text-sm transition ${
+                mode === 'dashboard'
+                  ? 'bg-sky-500 text-slate-950 shadow'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>현황 대시보드</span>
             </button>
           </nav>
         )}
