@@ -237,6 +237,28 @@ function pickDictionaryDefinition(data: unknown, partOfSpeech: string): string {
   return '';
 }
 
+const STUDENT_NAME_KEY = 'vqms_student_name';
+
+function loadRememberedName(): string {
+  try {
+    return localStorage.getItem(STUDENT_NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** "홍 길동 " and "홍길동" must be recorded as the same student. */
+function cleanStudentName(name: string): string {
+  const collapsed = name.trim().replace(/\s+/g, ' ');
+  return /[가-힣]/.test(collapsed) ? collapsed.replace(/ /g, '') : collapsed;
+}
+
+/** Needs two finished letters; "ㅇㅇ", "ㅋㅋ" or a half-typed "홍ㄱ" is not a name. */
+function isValidStudentName(name: string): boolean {
+  const cleaned = cleanStudentName(name);
+  return !/[ㄱ-ㅎㅏ-ㅣ]/.test(cleaned) && /[가-힣]{2}|[A-Za-z]{2}/.test(cleaned);
+}
+
 function getMasteryKey(setId: string): string {
   return `vqms_vocab_mastered_${setId || 'default'}`;
 }
@@ -425,6 +447,36 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
   // Certification state
   const [studentName, setStudentName] = useState('');
+  // Student links: no question is shown until the student confirms a name.
+  const requiresName = !onGoToExtract;
+  const [nameConfirmed, setNameConfirmed] = useState(false);
+  const [nameDraft, setNameDraft] = useState(() =>
+    requiresName ? loadRememberedName() : ''
+  );
+  const [isReturningName, setIsReturningName] = useState(() =>
+    isValidStudentName(nameDraft)
+  );
+  const nameGateOpen = requiresName && !nameConfirmed;
+
+  const confirmStudentName = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isValidStudentName(nameDraft)) return;
+    const cleaned = cleanStudentName(nameDraft);
+    setStudentName(cleaned);
+    setNameDraft(cleaned);
+    setNameConfirmed(true);
+    try {
+      localStorage.setItem(STUDENT_NAME_KEY, cleaned);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const askForAnotherName = () => {
+    setNameDraft('');
+    setIsReturningName(false);
+    setNameConfirmed(false);
+  };
   const [submittingSheet, setSubmittingSheet] = useState(false);
   const [sheetResult, setSheetResult] = useState<SubmitResult | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
@@ -487,6 +539,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     if (
       tab !== 'quiz' ||
       quizMode !== 'listen-to-ko' ||
+      nameGateOpen ||
       quizFinished ||
       answeredCurrent ||
       !currentQuestion
@@ -497,7 +550,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       speakEnglish(currentQuestion.vocab.word, 0.85);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [tab, quizMode, qIndex, quizFinished, answeredCurrent, currentQuestion]);
+  }, [tab, quizMode, qIndex, quizFinished, answeredCurrent, currentQuestion, nameGateOpen]);
 
   // Fetch English-English definition on demand when in en-def-to-en mode
   useEffect(() => {
@@ -606,7 +659,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
 
   // Press Enter to jump to next question after answering
   useEffect(() => {
-    if (tab !== 'quiz' || !answeredCurrent || quizFinished) return;
+    if (tab !== 'quiz' || !answeredCurrent || quizFinished || nameGateOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -617,7 +670,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tab, answeredCurrent, quizFinished, handleNextQuestion]);
+  }, [tab, answeredCurrent, quizFinished, handleNextQuestion, nameGateOpen]);
 
   const accuracy =
     questions.length > 0
@@ -1304,7 +1357,52 @@ export const VocabMode: React.FC<VocabModeProps> = ({
       )}
 
       {/* ==================== TAB 2: VOCAB QUIZ ==================== */}
-      {tab === 'quiz' && (
+      {tab === 'quiz' && nameGateOpen && (
+        <form
+          onSubmit={confirmStudentName}
+          className="rounded-3xl bg-slate-900/95 border-2 border-amber-400/60 p-6 md:p-8 space-y-5 text-center shadow-2xl"
+        >
+          <div className="w-14 h-14 rounded-2xl bg-amber-400 text-slate-950 flex items-center justify-center mx-auto">
+            <User className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-2xl md:text-3xl font-extrabold text-white">
+              {isReturningName ? '이 이름이 맞나요?' : '이름을 먼저 써 주세요'}
+            </h2>
+            <p className="text-sm md:text-base text-slate-300">
+              {isReturningName
+                ? '내 이름이 아니면 지우고 다시 써 주세요.'
+                : '이름을 써야 퀴즈가 시작되고 점수가 저장돼요.'}
+            </p>
+          </div>
+          <input
+            type="text"
+            value={nameDraft}
+            onChange={(e) => {
+              setNameDraft(e.target.value);
+              setIsReturningName(false);
+            }}
+            placeholder="예: 홍길동"
+            aria-label="학생 이름"
+            autoComplete="off"
+            maxLength={20}
+            className="block w-full max-w-sm mx-auto rounded-2xl bg-slate-950 border-2 border-slate-700 focus:border-amber-400 px-4 py-3.5 text-center text-xl font-extrabold text-white outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!isValidStudentName(nameDraft)}
+            className="block w-full max-w-sm mx-auto px-5 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-extrabold text-base md:text-lg transition"
+          >
+            {isValidStudentName(nameDraft)
+              ? `${cleanStudentName(nameDraft)} 이름으로 ${
+                  quizInProgress ? '계속하기' : quizFinished ? '확인' : '시작하기'
+                }`
+              : '이름을 두 글자 이상 써 주세요'}
+          </button>
+        </form>
+      )}
+
+      {tab === 'quiz' && !nameGateOpen && (
         <div className="space-y-3">
           {/* Compact Combined Toolbar: Student Name + Quiz Mode Switcher */}
           <div className="rounded-2xl bg-slate-900/95 border border-slate-800 p-3 space-y-2.5">
@@ -1371,16 +1469,29 @@ export const VocabMode: React.FC<VocabModeProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center gap-1.5 rounded-xl bg-slate-950 border border-slate-700 focus-within:border-sky-400 px-2.5 py-1">
-                  <User className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                    placeholder="이름 입력 (자동저장)"
-                    className="bg-transparent text-xs font-bold text-white outline-none w-28 md:w-32"
-                  />
-                </div>
+                {requiresName ? (
+                  <button
+                    type="button"
+                    onClick={askForAnotherName}
+                    title="이름 바꾸기"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-950 border border-emerald-400/50 px-2.5 py-1.5 text-xs font-bold text-white"
+                  >
+                    <User className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>{studentName}</span>
+                    <span className="text-slate-400">변경</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 rounded-xl bg-slate-950 border border-slate-700 focus-within:border-sky-400 px-2.5 py-1">
+                    <User className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <input
+                      type="text"
+                      value={studentName}
+                      onChange={(e) => setStudentName(e.target.value)}
+                      placeholder="이름 입력 (자동저장)"
+                      className="bg-transparent text-xs font-bold text-white outline-none w-28 md:w-32"
+                    />
+                  </div>
+                )}
 
                 {quizReadyVocab.length > 10 && (
                   <div className="inline-flex rounded-xl bg-slate-950 p-0.5 border border-slate-800">
@@ -1844,6 +1955,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
                   type="button"
                   onClick={() => {
                     setStudentName('');
+                    askForAnotherName();
                     startQuiz(quizMode);
                   }}
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-sm transition shadow"
