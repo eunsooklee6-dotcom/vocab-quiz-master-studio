@@ -35,6 +35,7 @@ import {
   loadStudyStamps,
   type StudyStamp,
 } from '../../utils/stampStorage';
+import { prefetchWordAudio, speakEnglish } from '../../utils/speech';
 import { StampBoard } from './StampBoard';
 
 interface VocabModeProps {
@@ -56,80 +57,6 @@ interface QuizQuestion {
   options: string[];
   correctAnswer: string;
   blankedExample: string;
-}
-
-let cachedVoices: SpeechSynthesisVoice[] = [];
-let activeSpeakTimer: number | null = null;
-
-function refreshVoices(): SpeechSynthesisVoice[] {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
-  const list = window.speechSynthesis.getVoices();
-  if (list.length > 0) {
-    cachedVoices = list;
-  }
-  return cachedVoices;
-}
-
-if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-  refreshVoices();
-  window.speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
-}
-
-function pickEnglishVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
-  return (
-    voices.find((v) => v.lang === 'en-US' && /Samantha|Google US|Natural/i.test(v.name)) ||
-    voices.find((v) => v.lang.startsWith('en-US')) ||
-    voices.find((v) => v.lang.startsWith('en'))
-  );
-}
-
-function speakEnglish(text: string, rate = 0.88): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    const synth = window.speechSynthesis;
-    if (activeSpeakTimer !== null) {
-      window.clearTimeout(activeSpeakTimer);
-      activeSpeakTimer = null;
-    }
-
-    const wasBusy = synth.speaking || synth.pending;
-    if (wasBusy) {
-      synth.cancel();
-    }
-
-    const doSpeak = () => {
-      const voices = refreshVoices();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
-      utter.rate = rate;
-      const preferred = pickEnglishVoice(voices);
-      if (preferred) utter.voice = preferred;
-      synth.speak(utter);
-    };
-
-    const existingVoices = refreshVoices();
-    if (existingVoices.length > 0) {
-      if (wasBusy) {
-        activeSpeakTimer = window.setTimeout(doSpeak, 45);
-      } else {
-        doSpeak();
-      }
-      return;
-    }
-
-    // First-ever call before voices finish loading: wait briefly for voiceschanged
-    let spoken = false;
-    const onVoicesReady = () => {
-      if (spoken) return;
-      spoken = true;
-      synth.removeEventListener?.('voiceschanged', onVoicesReady);
-      doSpeak();
-    };
-    synth.addEventListener?.('voiceschanged', onVoicesReady);
-    activeSpeakTimer = window.setTimeout(onVoicesReady, 180);
-  } catch {
-    // Ignore speech synthesis errors
-  }
 }
 
 function shuffleArray<T>(arr: T[]): T[] {
@@ -485,6 +412,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
   const roundRef = useRef(0);
   const resendRef = useRef<(() => Promise<void>) | null>(null);
   const stampedRoundRef = useRef(false);
+  const lastGestureSpokenQIndexRef = useRef<number>(-1);
   const [stamps, setStamps] = useState<StudyStamp[]>(() => loadStudyStamps());
   const [justEarnedStamp, setJustEarnedStamp] = useState<StudyStamp | null>(null);
   const [definitionCache, setDefinitionCache] = useState<Record<string, string>>({});
@@ -523,9 +451,33 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     stampedRoundRef.current = false;
     setJustEarnedStamp(null);
     setTab('quiz');
+    if (nextMode === 'listen-to-ko' && !nameGateOpen && sliced[0]) {
+      lastGestureSpokenQIndexRef.current = 0;
+      speakEnglish(sliced[0].vocab.word, 0.85);
+    } else {
+      lastGestureSpokenQIndexRef.current = -1;
+    }
   };
 
   const currentQuestion = questions[qIndex] ?? null;
+
+  // Prefetch dictionary MP3 audio for current and upcoming study/quiz words
+  // so single-word taps can play native MP3 synchronously within the user gesture.
+  useEffect(() => {
+    if (tab === 'study' && currentCard) {
+      prefetchWordAudio(currentCard.word);
+      const nextCard = studyList[cardIndex + 1];
+      if (nextCard) prefetchWordAudio(nextCard.word);
+    }
+  }, [tab, currentCard, studyList, cardIndex]);
+
+  useEffect(() => {
+    if (tab === 'quiz' && currentQuestion) {
+      prefetchWordAudio(currentQuestion.vocab.word);
+      const nextQ = questions[qIndex + 1];
+      if (nextQ) prefetchWordAudio(nextQ.vocab.word);
+    }
+  }, [tab, currentQuestion, questions, qIndex]);
 
   // Coming back from another tab continues the round instead of wiping it.
   const quizInProgress = !quizFinished && (qIndex > 0 || answeredCurrent);
@@ -534,7 +486,7 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     else startQuiz(modeIfNew);
   };
 
-  // Auto-play audio when a listening quiz question appears
+  // Auto-play audio when a listening quiz question appears (non-gesture transitions)
   useEffect(() => {
     if (
       tab !== 'quiz' ||
@@ -546,10 +498,11 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     ) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      speakEnglish(currentQuestion.vocab.word, 0.85);
-    }, 180);
-    return () => window.clearTimeout(timer);
+    if (lastGestureSpokenQIndexRef.current === qIndex) {
+      lastGestureSpokenQIndexRef.current = -1;
+      return;
+    }
+    speakEnglish(currentQuestion.vocab.word, 0.85);
   }, [tab, quizMode, qIndex, quizFinished, answeredCurrent, currentQuestion, nameGateOpen]);
 
   // Fetch English-English definition on demand when in en-def-to-en mode
@@ -648,14 +601,19 @@ export const VocabMode: React.FC<VocabModeProps> = ({
     if (qIndex + 1 >= questions.length) {
       setQuizFinished(true);
     } else {
-      setQIndex((i) => i + 1);
+      const nextIndex = qIndex + 1;
+      setQIndex(nextIndex);
       setSelectedChoice(null);
       setTypingInput('');
       setAnsweredCurrent(false);
       setIsCurrentCorrect(false);
       setShowHint(false);
+      if (quizMode === 'listen-to-ko' && questions[nextIndex]) {
+        lastGestureSpokenQIndexRef.current = nextIndex;
+        speakEnglish(questions[nextIndex].vocab.word, 0.85);
+      }
     }
-  }, [qIndex, questions.length]);
+  }, [qIndex, questions, quizMode]);
 
   // Press Enter to jump to next question after answering
   useEffect(() => {
